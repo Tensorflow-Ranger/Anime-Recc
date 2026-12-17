@@ -21,7 +21,10 @@ model = HybridRecommender(ROOT / "data" / "anime.csv", ROOT / "data" / "rating.c
 sessions: dict[str, dict] = {}
 sessions_lock = threading.RLock()
 TARGET_RATINGS = 10
-LOG_PATH = Path(os.environ.get("ANIMERECC_LOG_PATH", ROOT / "logs" / "recommendation_sessions.jsonl"))
+# Vercel's project bundle is read-only. /tmp is writable but ephemeral there;
+# local runs keep the existing logs/ default.
+DEFAULT_LOG_PATH = Path("/tmp/recommendation_sessions.jsonl") if os.environ.get("VERCEL") else ROOT / "logs" / "recommendation_sessions.jsonl"
+LOG_PATH = Path(os.environ.get("ANIMERECC_LOG_PATH", DEFAULT_LOG_PATH))
 log_lock = threading.Lock()
 
 

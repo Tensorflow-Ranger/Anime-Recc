@@ -12,6 +12,25 @@ python3 -m pip install -r requirements.txt
 python3 webapp.py
 ```
 
+## Deploy to Vercel
+
+Vercel detects the Flask application exported as `app` from the root
+`app.py`, and installs the packages in `requirements.txt`. Import this
+repository into Vercel and deploy with the project root set to this directory.
+
+The two catalog files are required at `data/anime.csv` and
+`data/rating.csv`. They are excluded from Git by `.gitignore`, and
+`rating.csv` is about 111 MB, so a deployment from the repository as currently
+configured will not contain the data and will fail during startup. Make the
+files available to the deployment (for example, store them in object storage
+and download them to `/tmp` during build/startup, or use an appropriate Git LFS
+workflow) before deploying. Do not commit the 111 MB CSV directly to GitHub.
+
+Vercel instances are temporary: browser sessions live in function memory and
+can expire between requests, and logs are written under `/tmp` and may be
+discarded. Use persistent storage if sessions or logs need to survive instance
+restarts.
+
 Then open [http://127.0.0.1:8000](http://127.0.0.1:8000). Port 8000 avoids the
 macOS service using port 5000. You can choose another port with `PORT=8080
 python3 webapp.py`. To use the original
