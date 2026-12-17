@@ -66,7 +66,7 @@ def state_json(state: dict) -> dict:
     }
     if done:
         if "recommendations" not in state:
-            state["recommendations"] = recommender.recommendation_diagnostics(5)
+            state["recommendations"] = recommender.recommendation_diagnostics(10)
         result["recommendations"] = [
             {**item_json(row["item"]), "predicted_rating": round(row["score"], 1)}
             for row in state["recommendations"]

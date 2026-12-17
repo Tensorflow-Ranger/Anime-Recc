@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import copy
 import math
+import re
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -18,6 +19,23 @@ MIN_CANDIDATE_RATINGS = 100
 ITEM_PRIOR_STRENGTH = 25.0
 MIN_SIMILARITY_OVERLAP = 20.0
 EXCLUDED_TYPES = {"Special", "Music"}
+LATER_SEASON = re.compile(
+    r"\b(?:(?:2nd|3rd|4th|5th|6th|7th|8th|9th|\d+(?:st|nd|rd|th)|second|third|fourth|fifth|sixth|"
+    r"seventh|eighth|ninth|tenth)\s+season|season\s+(?:[2-9]|\d{2,}))\b",
+    re.IGNORECASE,
+)
+KNOWN_SEQUEL_MARKER = re.compile(
+    r"\bzoku\b|\benchousen\b|^Gintama(?:°|&#0*39;|'|’)|"
+    r"^Haikyuu!!: Karasuno Koukou VS Shiratorizawa|"
+    r"^Hajime no Ippo: (?:New Challenger|Rising)\b|"
+    r"^Natsume Yuujinchou (?:San|Shi|Go)\b",
+    re.IGNORECASE,
+)
+
+
+def is_later_season(name: str) -> bool:
+    """Identify later seasons from explicit season wording and catalog title markers."""
+    return bool(LATER_SEASON.search(name) or KNOWN_SEQUEL_MARKER.search(name))
 
 
 @dataclass
@@ -36,6 +54,12 @@ class HybridRecommender:
 
     def __init__(self, anime_path: Path, ratings_path: Path):
         anime = pd.read_csv(anime_path)
+        # Remove movies and recognized later seasons before constructing the
+        # user–anime matrix so they do not affect similarities or item averages.
+        anime = anime.loc[
+            (anime["type"].astype(str).str.casefold() != "movie")
+            & ~anime["name"].astype(str).map(is_later_season)
+        ].copy()
         # -1 means watched without a score. It is intentionally not used as a rating.
         ratings = pd.read_csv(
             ratings_path,
@@ -121,7 +145,7 @@ class HybridRecommender:
             episodes = int(float(item.episodes))
         except (TypeError, ValueError):
             episodes = None
-        return item.anime_type == "Movie" or episodes is None or episodes > 2
+        return item.anime_type != "Movie" and (episodes is None or episodes > 2)
 
     def _col(self, anime_id: int) -> int | None:
         return self.item_to_col.get(int(anime_id))
@@ -239,10 +263,10 @@ class HybridRecommender:
         self.bandit_b += x * reward
         self.profile[anime_id] = rating
 
-    def final_recommendations(self, n: int = 5) -> list[tuple[Candidate, float]]:
+    def final_recommendations(self, n: int = 10) -> list[tuple[Candidate, float]]:
         return [(row["item"], row["score"]) for row in self.recommendation_diagnostics(n)]
 
-    def recommendation_diagnostics(self, n: int = 5) -> list[dict]:
+    def recommendation_diagnostics(self, n: int = 10) -> list[dict]:
         """Return ranked collaborative-filter results for session audit logs."""
         cf = self.cf_scores()
         candidates = []
@@ -292,8 +316,8 @@ def interactive(recommender: HybridRecommender, target_ratings: int = 10) -> Non
         except (ValueError, TypeError):
             print("Enter a whole number from 1 to 10, or 'u'.")
 
-    print("\nYour 5 recommendations:")
-    for rank, (item, score) in enumerate(recommender.final_recommendations(5), start=1):
+    print("\nYour 10 recommendations:")
+    for rank, (item, score) in enumerate(recommender.final_recommendations(10), start=1):
         genres = ", ".join(item.genres) or "genre unknown"
         print(f"{rank}. {item.name} — predicted {score:.1f}/10 ({genres})")
 

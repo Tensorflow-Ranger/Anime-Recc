@@ -65,10 +65,12 @@ toward the recommended minimum. The web interface shows a finish button after
   historical ratings. Low-support averages are shrunk toward the global mean;
   negative item similarities are ignored and similarity confidence is reduced
   when few people rated both titles. Kids, Music, Special, and non-movie titles
-  with at most two episodes are excluded. Titles rated or skipped during
-  onboarding are excluded from the final list.
+  with at most two episodes are excluded. Movies and recognized later-season
+  titles are removed before building the ratings matrix. Detection uses season
+  wording and known catalog title markers. Titles rated or skipped during
+  onboarding are also excluded from the final list.
 - **Web experience:** the browser presents one title at a time, accepts ratings
-  or an unseen response, shows progress, and presents the five recommendations.
+  or an unseen response, shows progress, and presents the ten recommendations.
   Each browser tab has an independent in-memory feedback session.
 - **Title display:** English titles appear first, with the romanized Japanese
   title below when available. Names are looked up by MAL ID from AniList, with
