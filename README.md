@@ -19,12 +19,11 @@ Vercel detects the Flask application exported as `app` from the root
 repository into Vercel and deploy with the project root set to this directory.
 
 The two catalog files are required at `data/anime.csv` and
-`data/rating.csv`. They are excluded from Git by `.gitignore`, and
-`rating.csv` is about 111 MB, so a deployment from the repository as currently
-configured will not contain the data and will fail during startup. Make the
-files available to the deployment (for example, store them in object storage
-and download them to `/tmp` during build/startup, or use an appropriate Git LFS
-workflow) before deploying. Do not commit the 111 MB CSV directly to GitHub.
+`data/rating.csv`. Both CSVs are tracked with Git LFS; `.gitignore` continues
+to exclude other files under `data/`. Push the LFS objects as well as the Git
+commit before deploying (for example, `git lfs push origin master`). Vercel
+supports Git LFS for connected Git deployments. Check your Git host's LFS
+storage and bandwidth quotas because `rating.csv` is about 106 MB.
 
 Vercel instances are temporary: browser sessions live in function memory and
 can expire between requests, and logs are written under `/tmp` and may be
