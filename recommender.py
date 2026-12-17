@@ -158,8 +158,11 @@ class HybridRecommender:
             # product of their rating values (one pair of 10s is still one pair).
             sims *= overlaps / (overlaps + MIN_SIMILARITY_OVERLAP)
             sims = np.maximum(sims, 0.0)
-            centered = score - self.item_means[col]
-            numerator += sims * centered
+            # Use the user's rating relative to the scale midpoint, not the
+            # source anime's historical average. A 9 should be a positive
+            # signal for similar titles even when the source anime averages 9.
+            preference = score - 5.5
+            numerator += sims * preference
             denominator += sims
         adjustment = np.divide(
             numerator, denominator, out=np.zeros_like(numerator), where=denominator > 0

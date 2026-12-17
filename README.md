@@ -49,9 +49,11 @@ toward the recommended minimum. The web interface shows a finish button after
 ## How it works
 
 - **Collaborative filtering:** user-centered item-to-item cosine similarity
-  over scored historical ratings adjusts a support-shrunk title average. Final
-  recommendations are ranked only by this estimate; genre tags are display
-  metadata, not scoring features.
+  over scored historical ratings adjusts a support-shrunk title average. A
+  user's rating contributes relative to the fixed 5.5 midpoint of the 1–10
+  scale, so a high rating is positive even when the source anime's historical
+  average is equally high. Final recommendations are ranked only by this
+  estimate; genre tags are display metadata, not scoring features.
 - **Prompt selection:** a per-session linear Thompson sampling model uses the
   collaborative estimate, historical average, and popularity to choose the
   next title to ask about. The user's 1–10 rating is the reward; `u` is a skip
