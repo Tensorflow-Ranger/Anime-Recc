@@ -40,8 +40,12 @@ def is_later_season(name: str) -> bool:
 
 
 def english_title_has_season(title: str) -> bool:
-    """Exclude titles explicitly labeled as a season in English metadata."""
-    return bool(re.search(r"\bseason\b", str(title), re.IGNORECASE))
+    """Exclude English titles that label a season by name or trailing number."""
+    normalized = str(title).strip()
+    return bool(
+        re.search(r"\bseason\b", normalized, re.IGNORECASE)
+        or re.search(r"(?:2|II)$", normalized, re.IGNORECASE)
+    )
 
 
 @dataclass
