@@ -235,7 +235,7 @@
       const score = document.createElement('span'); score.textContent = item.rating ? `★ ${Number(item.rating).toFixed(1)}` : '';
       meta.append(score);
       const controls = document.createElement('div'); controls.className = 'card-rating'; controls.setAttribute('aria-label', `Rate ${item.name} from 1 to 10`);
-      for (let value = 1; value <= 10; value++) { const button = document.createElement('button'); button.type = 'button'; button.textContent = value; button.setAttribute('aria-label', `Rate ${value} out of 10`); if (item.user_rating === value) button.classList.add('selected'); button.addEventListener('click', () => rateCard(item.anime_id, value, controls)); controls.append(button); }
+      for (let value = 1; value <= 10; value++) { const button = document.createElement('button'); button.type = 'button'; button.textContent = value; button.setAttribute('aria-label', item.user_rating === value ? `Clear rating ${value}` : `Rate ${value} out of 10`); if (item.user_rating === value) button.classList.add('selected'); button.addEventListener('click', () => rateCard(item.anime_id, value, controls)); controls.append(button); }
       info.append(title, meta, controls); card.append(cover, info);
       lookupAnimeTitles(item.anime_id).then((titles) => { if (!card.isConnected) return; if (titles.english) title.textContent = titles.english; if (titles.image) cover.src = titles.image; }).catch(() => {});
       return card;
@@ -262,11 +262,12 @@
     });
     async function rateCard(animeId, rating, controls) {
       if (!sessionId) return;
+      const nextRating = galleryItems.get(animeId)?.user_rating === rating ? null : rating;
       controls.querySelectorAll('button').forEach((button) => { button.disabled = true; });
       try {
-        const state = await requestJson(`/api/session/${sessionId}/rate`, { method: 'POST', body: JSON.stringify({ anime_id: animeId, rating }) });
-        galleryItems.get(animeId).user_rating = rating;
-        controls.querySelectorAll('button').forEach((button, index) => { button.disabled = false; button.classList.toggle('selected', index + 1 === rating); });
+        const state = await requestJson(`/api/session/${sessionId}/rate`, { method: 'POST', body: JSON.stringify({ anime_id: animeId, rating: nextRating }) });
+        galleryItems.get(animeId).user_rating = nextRating;
+        controls.querySelectorAll('button').forEach((button, index) => { button.disabled = false; button.classList.toggle('selected', index + 1 === nextRating); button.setAttribute('aria-label', index + 1 === nextRating ? `Clear rating ${index + 1}` : `Rate ${index + 1} out of 10`); });
         document.getElementById('ratingTotal').textContent = `${state.rated} ratings · ${state.target} recommended`;
         document.getElementById('finishButton').textContent = `Get recommendations · ${state.rated} rated`;
       } catch (error) { controls.querySelectorAll('button').forEach((button) => { button.disabled = false; }); showError(error.message); }

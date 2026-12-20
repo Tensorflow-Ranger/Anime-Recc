@@ -27,6 +27,7 @@ LATER_SEASON = re.compile(
 )
 KNOWN_SEQUEL_MARKER = re.compile(
     r"\bzoku\b|\benchousen\b|^Gintama(?:°|&#0*39;|'|’)|"
+    r"^Gintama\.: Shirogane no Tamashii-hen\b|"
     r"^Haikyuu!!: Karasuno Koukou VS Shiratorizawa|"
     r"^Hajime no Ippo: (?:New Challenger|Rising)\b|"
     r"^Natsume Yuujinchou (?:San|Shi|Go)\b",

@@ -319,8 +319,9 @@ def gallery(session_id: str):
 def rate_gallery_item(session_id: str):
     payload = request.get_json(silent=True) or {}
     anime_id, rating = payload.get("anime_id"), payload.get("rating")
-    if not isinstance(anime_id, int) or isinstance(anime_id, bool) or not isinstance(rating, int) or isinstance(rating, bool) or not 1 <= rating <= 10:
-        return jsonify({"error": "Choose a rating from 1 to 10."}), 400
+    if (not isinstance(anime_id, int) or isinstance(anime_id, bool)
+            or (rating is not None and (not isinstance(rating, int) or isinstance(rating, bool) or not 1 <= rating <= 10))):
+        return jsonify({"error": "Choose a rating from 1 to 10, or clear the current rating."}), 400
     with sessions_lock:
         state = sessions.get(session_id)
         if state is None:
@@ -329,14 +330,17 @@ def rate_gallery_item(session_id: str):
         if anime_id not in recommender.catalog or not recommender._eligible_candidate(recommender.catalog[anime_id]):
             return jsonify({"error": "This anime is unavailable."}), 404
         item = recommender.catalog[anime_id]
-        recommender.add_rating(anime_id, rating)
+        if rating is None:
+            recommender.profile.pop(anime_id, None)
+        else:
+            recommender.add_rating(anime_id, rating)
         try:
             persist_user_session(state)
         except Exception:
             app.logger.exception("Could not persist submitted anime rating")
             return jsonify({"error": "Your rating could not be saved. Please try again."}), 503
         log_event(session_id, "answer_recorded", prompt=item_json(item),
-                  answer={"kind": "rating", "rating": rating}, rated_count=len(recommender.profile),
+                  answer={"kind": "rating" if rating is not None else "rating_cleared", "rating": rating}, rated_count=len(recommender.profile),
                   skipped_count=len(recommender.skipped))
         return jsonify({"rated": len(recommender.profile), "target": TARGET_RATINGS,
                         "can_finish": len(recommender.profile) >= TARGET_RATINGS})
