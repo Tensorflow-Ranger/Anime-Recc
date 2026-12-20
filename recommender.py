@@ -12,6 +12,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 from scipy.sparse import csr_matrix
+from ppo_policy import item_features, load_actor
 
 
 ROOT = Path(__file__).resolve().parent
@@ -52,8 +53,21 @@ class Candidate:
 class HybridRecommender:
     """Item-based CF + genre profile, with a per-session linear Thompson bandit."""
 
-    def __init__(self, anime_path: Path, ratings_path: Path):
+    def __init__(self, anime_path: Path, ratings_path: Path, build_cf: bool = True):
         anime = pd.read_csv(anime_path)
+        # Accept the original 2020 MAL dataset field names as well as this
+        # project's normalized anime.csv schema.
+        columns = {str(column).casefold(): column for column in anime.columns}
+        for target, alternates in {
+            "anime_id": ("mal_id", "animeid"), "name": ("name", "title"),
+            "genre": ("genre", "genres", "genres_detailed"),
+            "type": ("type",), "episodes": ("episodes",),
+            "rating": ("score",), "members": ("members", "scored_by", "scoredby"),
+        }.items():
+            if target not in anime.columns:
+                source = next((columns[name] for name in alternates if name in columns), None)
+                if source is not None:
+                    anime = anime.rename(columns={source: target})
         # Remove movies and recognized later seasons before constructing the
         # user–anime matrix so they do not affect similarities or item averages.
         anime = anime.loc[
@@ -61,14 +75,23 @@ class HybridRecommender:
             & ~anime["name"].astype(str).map(is_later_season)
         ].copy()
         # -1 means watched without a score. It is intentionally not used as a rating.
+        rating_columns = pd.read_csv(ratings_path, nrows=0).columns
+        rating_lookup = {str(column).casefold().replace("_", ""): column for column in rating_columns}
+        source_columns = {
+            "user_id": next(rating_lookup[k] for k in ("userid", "user") if k in rating_lookup),
+            "anime_id": next(rating_lookup[k] for k in ("animeid", "malid", "anime") if k in rating_lookup),
+            "rating": next(rating_lookup[k] for k in ("rating", "score") if k in rating_lookup),
+        }
         ratings = pd.read_csv(
             ratings_path,
-            usecols=["user_id", "anime_id", "rating"],
-            dtype={"user_id": "int32", "anime_id": "int32", "rating": "int8"},
-        )
+            usecols=list(source_columns.values()),
+            dtype={source_columns["user_id"]: "int32", source_columns["anime_id"]: "int32",
+                   source_columns["rating"]: "float32"},
+        ).rename(columns={value: key for key, value in source_columns.items()})
         ratings = ratings.loc[(ratings.rating >= 1) & (ratings.rating <= 10)]
         ids = set(anime.anime_id.astype(int))
         ratings = ratings.loc[ratings.anime_id.isin(ids)]
+        self.global_mean = float(ratings.rating.mean())
 
         self.catalog: dict[int, Candidate] = {}
         for row in anime.itertuples(index=False):
@@ -76,13 +99,19 @@ class HybridRecommender:
             genres = () if pd.isna(row.genre) else tuple(
                 g.strip() for g in str(row.genre).split(",") if g.strip()
             )
-            yr = 6.0 if pd.isna(row.rating) else float(row.rating)
+            try:
+                yr = float(row.rating)
+            except (TypeError, ValueError):
+                yr = 6.0
+            if not np.isfinite(yr):
+                yr = 6.0
             members = 0 if pd.isna(row.members) else int(row.members)
             anime_type = "Unknown" if pd.isna(row.type) else str(row.type)
             episodes = "Unknown" if pd.isna(row.episodes) else str(row.episodes)
             self.catalog[aid] = Candidate(
                 aid, str(row.name), genres, anime_type, episodes, yr, math.log1p(members)
             )
+        self.genre_by_id = {aid: item.genres for aid, item in self.catalog.items()}
 
         user_codes, user_ids = pd.factorize(ratings.user_id, sort=True)
         item_codes, item_ids = pd.factorize(ratings.anime_id, sort=True)
@@ -98,9 +127,16 @@ class HybridRecommender:
             shape=(len(user_ids), len(item_ids)),
             dtype=np.float32,
         )
-        self.rating_presence = self.ratings.copy()
-        self.rating_presence.data[:] = 1.0
-        self.item_counts = np.asarray((self.ratings > 0).sum(axis=0)).ravel()
+        del user_codes, item_codes, ratings
+        self.rating_presence = None
+        if build_cf:
+            self.rating_presence = self.ratings.copy()
+            self.rating_presence.data[:] = 1.0
+            self.item_counts = np.asarray((self.ratings > 0).sum(axis=0)).ravel()
+        else:
+            self.item_counts = np.bincount(
+                self.ratings.indices, minlength=len(self.item_ids)
+            ).astype(np.int64)
         self.item_sums = np.asarray(self.ratings.sum(axis=0)).ravel()
         self.item_observed_means = np.divide(
             self.item_sums,
@@ -108,7 +144,6 @@ class HybridRecommender:
             out=np.full(len(self.item_ids), 6.0, dtype=float),
             where=self.item_counts > 0,
         )
-        self.global_mean = float(ratings.rating.mean())
         # Low-support title averages are noisy. Pull them toward the overall
         # average so one isolated 10 cannot make an obscure title look perfect.
         self.item_means = (
@@ -117,23 +152,27 @@ class HybridRecommender:
 
         # Adjusted cosine: remove each user's personal high/low rating tendency
         # before comparing item columns. Missing ratings remain sparse zeros.
-        user_counts = np.asarray(self.rating_presence.sum(axis=1)).ravel()
-        user_means = np.divide(
-            np.asarray(self.ratings.sum(axis=1)).ravel(), user_counts,
-            out=np.zeros_like(user_counts, dtype=float), where=user_counts > 0,
-        )
-        self.centered_ratings = self.ratings.copy()
-        self.centered_ratings.data = self.centered_ratings.data - np.repeat(
-            user_means, np.diff(self.centered_ratings.indptr)
-        )
-        self.centered_item_norms = np.sqrt(
-            np.asarray(self.centered_ratings.power(2).sum(axis=0)).ravel()
-        )
+        self.centered_ratings = None
+        self.centered_item_norms = None
+        if build_cf:
+            user_counts = np.asarray(self.rating_presence.sum(axis=1)).ravel()
+            user_means = np.divide(
+                np.asarray(self.ratings.sum(axis=1)).ravel(), user_counts,
+                out=np.zeros_like(user_counts, dtype=float), where=user_counts > 0,
+            )
+            self.centered_ratings = self.ratings.copy()
+            self.centered_ratings.data = self.centered_ratings.data - np.repeat(
+                user_means, np.diff(self.centered_ratings.indptr)
+            )
+            self.centered_item_norms = np.sqrt(
+                np.asarray(self.centered_ratings.power(2).sum(axis=0)).ravel()
+            )
         self.profile: dict[int, int] = {}
         self.bandit_A = np.eye(4, dtype=float) * 1.0
         self.bandit_b = np.zeros(4, dtype=float)
         self.skipped: set[int] = set()
         self.rng = np.random.default_rng()
+        self.ppo_model = load_actor(ROOT / "models" / "ppo_actor_critic.pt")
 
     def _eligible_candidate(self, item: Candidate, min_ratings: int = MIN_CANDIDATE_RATINGS) -> bool:
         col = self._col(item.anime_id)
@@ -161,6 +200,21 @@ class HybridRecommender:
         # same deterministic title is not always the first prompt.
         session.rng = np.random.default_rng()
         return session
+
+    def _ppo_scores(self, anime_ids: list[int]) -> dict[int, float]:
+        if self.ppo_model is None:
+            return {}
+        import torch
+
+        features = np.stack([
+            item_features(self.catalog[aid], self.profile,
+                          float(self.item_means[self.item_to_col[aid]]), self.global_mean,
+                          self.genre_by_id)
+            for aid in anime_ids
+        ])
+        with torch.no_grad():
+            logits, _ = self.ppo_model(torch.as_tensor(features))
+        return {aid: float(score) for aid, score in zip(anime_ids, logits.tolist())}
 
     def cf_scores(self) -> dict[int, float]:
         """Predict ratings by item-item cosine similarity around rated titles."""
@@ -236,6 +290,9 @@ class HybridRecommender:
             # With no feedback yet, sample a familiar title instead of asking
             # the exact same popularity leader in every new session.
             return self.catalog[int(self.rng.choice(pool))]
+        if self.ppo_model is not None:
+            scores = self._ppo_scores(pool)
+            return self.catalog[max(pool, key=scores.__getitem__)]
         alpha = 0.65 if explore else 0.0
         theta, inverse = self._bandit_parameters()
         sampled_theta = self.rng.multivariate_normal(
@@ -270,20 +327,25 @@ class HybridRecommender:
         """Return ranked collaborative-filter results for session audit logs."""
         cf = self.cf_scores()
         candidates = []
+        eligible_ids = [aid for aid, item in self.catalog.items()
+                        if aid not in self.profile and aid not in self.skipped and self._eligible_candidate(item)]
+        policy_scores = self._ppo_scores(eligible_ids)
         for aid, item in self.catalog.items():
             if aid in self.profile or aid in self.skipped or not self._eligible_candidate(item):
                 continue
             cf_score = cf.get(aid, self.global_mean)
-            # Final predictions are purely collaborative-filtering estimates.
+            # A trained shared PPO actor ranks candidates; retain the historical
+            # collaborative estimate as the diagnostic score and fallback.
             score = cf_score
             candidates.append({
                 "item": item,
                 "score": score,
+                "rank_score": policy_scores.get(aid, cf_score),
                 "cf_score": cf_score,
                 "historical_count": int(self.item_counts[self._col(aid)]),
                 "historical_raw_mean": float(self.item_observed_means[self._col(aid)]),
             })
-        candidates.sort(key=lambda row: row["score"], reverse=True)
+        candidates.sort(key=lambda row: row["rank_score"], reverse=True)
         return candidates[:n]
 
 

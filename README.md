@@ -48,6 +48,81 @@ toward the recommended minimum. The web interface shows a finish button after
 
 ## How it works
 
+### Offline shared PPO policy
+
+Train a shared actor and critic from the MAL ratings file:
+
+```sh
+python3 train_ppo.py --episodes 4000
+```
+
+Each simulated episode samples one MAL user, reveals a small warm-start set of
+their ratings, and uses later held-out ratings as feedback for recommendations.
+PPO trains one policy across all sampled users. Candidate features contain the
+catalog's support-shrunk average, popularity, current profile's mean score, and
+genre preference computed from ratings already revealed to the simulated user.
+The held-out reward score is never included in those candidate features. The
+trained shared checkpoint is saved at `models/ppo_actor_critic.pt`; when present,
+the web and terminal recommender use its actor to rank prompts and final picks.
+Without a checkpoint, the existing bandit and collaborative ranking remain the
+fallback. This is a ratings-driven simulated user environment rather than
+interactive online training.
+
+### Larger-data PPO run
+
+For a larger MAL-only run, `data/expanded/` contains the 2020 MAL `anime.csv`
+and `rating_complete.csv` snapshot. The ratings CSV came from the public
+[Hugging Face mirror](https://huggingface.co/datasets/profoz/anime_rating_complete)
+of [Hernan4444's MAL dataset](https://github.com/Hernan4444/MyAnimeList-Database).
+It has 57,633,278 ratings, 310,059 users, and 16,872 anime IDs, compared with
+7,813,737 ratings, 73,515 users, and 11,200 anime IDs in this repository's
+ratings CSV. The larger experiment had 261,877 users with enough eligible
+ratings after applying the recommender's title filters.
+
+The rating CSV is not committed to Git. Re-fetch both source files with:
+
+```sh
+mkdir -p data/expanded
+curl -L --fail -o data/expanded/rating_complete.csv \
+  https://huggingface.co/datasets/profoz/anime_rating_complete/resolve/main/rating_complete.csv
+curl -L --fail -o data/expanded/anime.csv \
+  https://raw.githubusercontent.com/Hernan4444/MyAnimeList-Database/master/data/anime.csv
+```
+
+The initial expanded-data run used 4,000 episodes. After increasing the
+training budget, the 20,000-episode run used the same seed and dataset:
+
+```sh
+python3 train_ppo.py \
+  --anime data/expanded/anime.csv \
+  --ratings data/expanded/rating_complete.csv \
+  --episodes 20000 --seed 17 \
+  --output models/ppo_actor_critic_expanded_20k.pt
+```
+
+The 20,000-episode run completed with mean simulated reward 0.757 at its final
+update (rewards are centered and scaled held-out ratings). This is a training
+rollout metric, not an independent test-set result. The expanded checkpoints
+are kept separate from the default app checkpoint.
+
+Compare both actors and a random choice on the same 1,000 simulated profiles
+from the expanded dataset:
+
+```sh
+python3 evaluate_ppo.py \
+  --anime data/expanded/anime.csv \
+  --ratings data/expanded/rating_complete.csv \
+  --users 1000 --seed 701
+```
+
+The 4,000-episode expanded-data actor averaged 9.123/10 on this comparison,
+versus 9.060/10 for the original-data actor and 7.818/10 for random. Comparing
+the two expanded-data checkpoints on the same seed and profiles, the 20,000-
+episode actor averaged 9.129/10 versus 9.123/10 for the 4,000-episode actor.
+Each score is the first pick's known rating from that user's held-out candidate
+set. This simulated offline comparison can include users seen in training; it
+is not user-disjoint.
+
 - **Collaborative filtering:** user-centered item-to-item cosine similarity
   over scored historical ratings adjusts a support-shrunk title average. A
   user's rating contributes relative to the fixed 5.5 midpoint of the 1–10
