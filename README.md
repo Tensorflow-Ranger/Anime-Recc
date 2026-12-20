@@ -33,18 +33,19 @@ is under `/tmp`, so it is temporary. To keep submitted ratings, connect a
 Postgres database through the Vercel Marketplace (for example Neon) and connect
 it to the project. The app accepts `DATABASE_URL` / `ANIMERECC_DATABASE_URL`,
 the integration's prefixed `ANIMERECC_RATINGS_*_URL` variables, or its prefixed
-Postgres host/user/database/password variables. It creates a `rating_events`
-table and inserts each submitted rating. A changed
-rating is recorded as another event. Rows include the title ID, title, genres,
-rating, timestamp, and a random session ID; they do not include IP addresses
-or account details.
+Postgres host/user/database/password variables. It creates a `user_sessions`
+table and keeps one row per session, updating the row as the user rates or
+skips titles. Each row contains the full rated profile, skipped titles, and,
+after completion, the recommendations shown. Session IDs are random; rows do
+not include IP addresses or account details.
 
 You can review or export the collected rows in the database query tool:
 
 ```sql
-SELECT created_at, session_id, anime_id, anime_name, rating, genres
-FROM rating_events
-ORDER BY created_at;
+SELECT session_id, created_at, updated_at, completed_at, ratings, skipped,
+       recommendations
+FROM user_sessions
+ORDER BY updated_at DESC;
 ```
 
 Without a database URL, ratings still appear in the local JSONL log, but Vercel

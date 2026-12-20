@@ -28,8 +28,8 @@ LOG_PATH = Path(os.environ.get("ANIMERECC_LOG_PATH", DEFAULT_LOG_PATH))
 log_lock = threading.Lock()
 
 
-def persist_rating_event(session_id: str, item, rating: int) -> None:
-    """Persist an anonymous rating event when a Postgres URL is configured."""
+def persist_user_session(state: dict) -> None:
+    """Persist the current anonymous session as one aggregated database row."""
     env = os.environ
     database_url = next((env[key] for key in (
         "ANIMERECC_RATINGS_DATABASE_URL",
@@ -54,23 +54,49 @@ def persist_rating_event(session_id: str, item, rating: int) -> None:
             host=pg_host, dbname=pg_database, user=pg_user, password=pg_password,
             port=int(pg_port), sslmode="require", connect_timeout=5,
         )
+    recommender = state["recommender"]
+    ratings = [
+        {**item_json(recommender.catalog[aid]), "user_rating": score}
+        for aid, score in recommender.profile.items()
+    ]
+    skipped = [item_json(recommender.catalog[aid]) for aid in recommender.skipped]
+    recommendations = []
+    if state.get("done"):
+        recommendations = [
+            {
+                **item_json(row["item"]), "predicted_rating": round(row["score"], 4),
+                "cf_score": round(row["cf_score"], 4),
+                "historical_rating_count": row["historical_count"],
+                "historical_raw_mean": round(row["historical_raw_mean"], 4),
+            }
+            for row in state.get("recommendations", [])
+        ]
     with connection_context as connection:
         with connection.cursor() as cursor:
             cursor.execute(
-                """CREATE TABLE IF NOT EXISTS rating_events (
-                    id BIGSERIAL PRIMARY KEY,
+                """CREATE TABLE IF NOT EXISTS user_sessions (
+                    session_id TEXT PRIMARY KEY,
                     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-                    session_id TEXT NOT NULL,
-                    anime_id INTEGER NOT NULL,
-                    anime_name TEXT NOT NULL,
-                    rating SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 10),
-                    genres JSONB NOT NULL DEFAULT '[]'::jsonb
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    completed_at TIMESTAMPTZ,
+                    ratings JSONB NOT NULL DEFAULT '[]'::jsonb,
+                    skipped JSONB NOT NULL DEFAULT '[]'::jsonb,
+                    recommendations JSONB NOT NULL DEFAULT '[]'::jsonb
                 )"""
             )
             cursor.execute(
-                """INSERT INTO rating_events (session_id, anime_id, anime_name, rating, genres)
-                   VALUES (%s, %s, %s, %s, %s::jsonb)""",
-                (session_id, item.anime_id, item.name, rating, json.dumps(list(item.genres))),
+                """INSERT INTO user_sessions
+                       (session_id, ratings, skipped, recommendations, completed_at, updated_at)
+                   VALUES (%s, %s::jsonb, %s::jsonb, %s::jsonb,
+                           CASE WHEN %s THEN NOW() ELSE NULL END, NOW())
+                   ON CONFLICT (session_id) DO UPDATE SET
+                       ratings = EXCLUDED.ratings,
+                       skipped = EXCLUDED.skipped,
+                       recommendations = EXCLUDED.recommendations,
+                       completed_at = CASE WHEN %s THEN NOW() ELSE user_sessions.completed_at END,
+                       updated_at = NOW()""",
+                (state["session_id"], json.dumps(ratings), json.dumps(skipped),
+                 json.dumps(recommendations), state.get("done", False), state.get("done", False)),
             )
 
 
@@ -150,6 +176,10 @@ def create_session():
         }
         state = sessions[session_id]
         log_event(session_id, "session_started", target_ratings=TARGET_RATINGS)
+        try:
+            persist_user_session(state)
+        except Exception:
+            app.logger.exception("Could not create database session record")
         response = state_json(state)
     response["session_id"] = session_id
     return jsonify(response)
@@ -194,12 +224,12 @@ def rate_gallery_item(session_id: str):
         if anime_id not in recommender.catalog or not recommender._eligible_candidate(recommender.catalog[anime_id]):
             return jsonify({"error": "This anime is unavailable."}), 404
         item = recommender.catalog[anime_id]
+        recommender.add_rating(anime_id, rating)
         try:
-            persist_rating_event(session_id, item, rating)
+            persist_user_session(state)
         except Exception:
             app.logger.exception("Could not persist submitted anime rating")
             return jsonify({"error": "Your rating could not be saved. Please try again."}), 503
-        recommender.add_rating(anime_id, rating)
         log_event(session_id, "answer_recorded", prompt=item_json(item),
                   answer={"kind": "rating", "rating": rating}, rated_count=len(recommender.profile),
                   skipped_count=len(recommender.skipped))
@@ -228,6 +258,11 @@ def answer(session_id: str):
             answer = {"kind": "rating", "rating": response}
         else:
             return jsonify({"error": "Choose a rating from 1 to 10, or mark it unseen."}), 400
+        try:
+            persist_user_session(state)
+        except Exception:
+            app.logger.exception("Could not persist session response")
+            return jsonify({"error": "Your response could not be saved. Please try again."}), 503
         log_event(
             session_id, "answer_recorded", prompt=item_json(item), answer=answer,
             rated_count=len(recommender.profile), skipped_count=len(recommender.skipped),
@@ -249,6 +284,11 @@ def finish_session(session_id: str):
         state["pending"] = None
         result = state_json(state)
         recommender = state["recommender"]
+        try:
+            persist_user_session(state)
+        except Exception:
+            app.logger.exception("Could not persist completed session")
+            return jsonify({"error": "Your session could not be saved. Please try again."}), 503
         log_event(
             session_id, "recommendations_shown",
             ratings=[
