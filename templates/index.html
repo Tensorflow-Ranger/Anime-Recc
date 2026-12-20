@@ -58,6 +58,10 @@
     .restart { padding:12px 20px; border:0; border-radius:12px; background:linear-gradient(110deg,var(--pink),var(--violet)); color:#211829; font-weight:800; cursor:pointer }
     .footnote { max-width:500px; margin:15px auto 0; color:#858294; font-size:12px }
     .hidden { display:none !important }
+    .auth-box { max-width:430px; margin:0 auto 28px; padding:18px; border:1px solid var(--line); border-radius:16px; background:var(--panel) }
+    .auth-box input { width:100%; margin:5px 0 10px; padding:11px; border:1px solid var(--line); border-radius:9px; background:var(--bg); color:var(--text) }
+    .auth-actions { display:flex; gap:8px }
+    .auth-actions button { flex:1; padding:10px; border:1px solid var(--line); border-radius:9px; background:var(--panel2); cursor:pointer }
     .gallery-head { display:flex; justify-content:space-between; align-items:end; gap:20px; margin:18px 0 22px }
     .gallery-head h1 { margin:8px 0 5px; font-size:clamp(30px,5vw,44px) }
     .gallery-head p { color:var(--muted); margin:0 }
@@ -87,6 +91,7 @@
     </header>
 
     <section id="surveyView">
+      <div class="auth-box" id="authBox"><strong>Save your ratings</strong><p class="hint">Create an account or log in to return to your anime profile.</p><label>Email<input id="authEmail" type="email" autocomplete="email"></label><label>Password<input id="authPassword" type="password" autocomplete="current-password" minlength="8"></label><div class="auth-actions"><button type="button" id="loginButton">Log in</button><button type="button" id="signupButton">Create account</button></div></div>
       <div class="gallery-head"><div><div class="eyebrow">Your anime shelf</div><h1>What have you watched?</h1><p>Rate only anime you’ve watched and feel sure about. Leave unseen or uncertain titles unrated. Submitted ratings are recorded anonymously.</p></div><div class="rating-total" id="ratingTotal">0 ratings · 10 recommended</div></div>
       <div class="gallery-grid" id="galleryGrid" aria-live="polite"></div>
       <div class="load-status" id="loadStatus">Loading popular anime…</div>
@@ -260,6 +265,20 @@
       } catch (error) { showError(error.message); }
       finally { setBusy(false); }
     }
+    async function authenticate(action) {
+      const email = document.getElementById('authEmail').value;
+      const password = document.getElementById('authPassword').value;
+      setBusy(true);
+      try {
+        const state = await requestJson('/api/auth', { method:'POST', body:JSON.stringify({action,email,password}) });
+        sessionId = state.session_id; sessionStorage.setItem(sessionKey, sessionId);
+        document.getElementById('authBox').classList.add('hidden');
+        render(state);
+      } catch (error) { showError(error.message); }
+      finally { setBusy(false); }
+    }
+    document.getElementById('loginButton').addEventListener('click', () => authenticate('login'));
+    document.getElementById('signupButton').addEventListener('click', () => authenticate('signup'));
     async function restoreSession() {
       if (!sessionId) return startSession();
       setBusy(true);
@@ -289,10 +308,19 @@
     }
     document.getElementById('finishButton').addEventListener('click', finishSession);
     document.getElementById('restartButton').addEventListener('click', () => {
-      sessionStorage.removeItem(sessionKey); sessionId = null; galleryOffset = 0; galleryHasMore = true; galleryItems.clear(); document.getElementById('galleryGrid').replaceChildren(); startSession();
+      sessionStorage.removeItem(sessionKey); sessionId = null; galleryOffset = 0; galleryHasMore = true; galleryItems.clear(); document.getElementById('galleryGrid').replaceChildren();
+      requestJson('/api/account/session').then((state) => { sessionId = state.session_id; sessionStorage.setItem(sessionKey, sessionId); render(state); }).catch((error) => showError(error.message));
     });
     window.addEventListener('scroll', () => { if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 600) loadGallery(); }, { passive: true });
-    restoreSession();
+    (async () => {
+      try {
+        const state = await requestJson('/api/account/session');
+        sessionId = state.session_id; sessionStorage.setItem(sessionKey, sessionId);
+        document.getElementById('authBox').classList.add('hidden'); render(state);
+      } catch (error) {
+        if (error.message !== 'Please log in.') showError(error.message);
+      }
+    })();
   </script>
 </body>
 </html>

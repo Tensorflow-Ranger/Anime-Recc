@@ -9,13 +9,15 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, jsonify, render_template, request, session
+from werkzeug.security import check_password_hash, generate_password_hash
 
 from recommender import PPORecommender
 
 
 ROOT = Path(__file__).resolve().parent
 app = Flask(__name__)
+app.secret_key = os.environ.get("ANIMERECC_SECRET_KEY", "local-development-key-change-before-deploy")
 print("Loading anime catalog and PPO policy…")
 model = PPORecommender(ROOT / "data" / "anime.csv")
 sessions: dict[str, dict] = {}
@@ -26,6 +28,25 @@ TARGET_RATINGS = 10
 DEFAULT_LOG_PATH = Path("/tmp/recommendation_sessions.jsonl") if os.environ.get("VERCEL") else ROOT / "logs" / "recommendation_sessions.jsonl"
 LOG_PATH = Path(os.environ.get("ANIMERECC_LOG_PATH", DEFAULT_LOG_PATH))
 log_lock = threading.Lock()
+
+
+def database_connection():
+    env = os.environ
+    url = next((env[key] for key in ("ANIMERECC_RATINGS_DATABASE_URL", "ANIMERECC_RATINGS_POSTGRES_URL", "ANIMERECC_RATINGS_POSTGRES_PRISMA_URL", "ANIMERECC_RATINGS_POSTGRES_URL_NON_POOLING", "ANIMERECC_DATABASE_URL", "DATABASE_URL", "POSTGRES_URL") if env.get(key)), None)
+    host = env.get("ANIMERECC_RATINGS_PGHOST") or env.get("ANIMERECC_RATINGS_POSTGRES_HOST")
+    database = env.get("ANIMERECC_RATINGS_PGDATABASE") or env.get("ANIMERECC_RATINGS_POSTGRES_DATABASE")
+    user = env.get("ANIMERECC_RATINGS_PGUSER") or env.get("ANIMERECC_RATINGS_POSTGRES_USER")
+    password = env.get("ANIMERECC_RATINGS_PGPASSWORD") or env.get("ANIMERECC_RATINGS_POSTGRES_PASSWORD")
+    if not url and not all((host, database, user, password)):
+        raise RuntimeError("Account storage needs a Postgres database URL")
+    import psycopg
+    return psycopg.connect(url, connect_timeout=5) if url else psycopg.connect(host=host, dbname=database, user=user, password=password, port=int(env.get("ANIMERECC_RATINGS_PGPORT", "5432")), sslmode="require", connect_timeout=5)
+
+
+def ensure_accounts_table(connection):
+    with connection.cursor() as cursor:
+        cursor.execute("CREATE TABLE IF NOT EXISTS app_users (id BIGSERIAL PRIMARY KEY, email TEXT UNIQUE NOT NULL, password_hash TEXT NOT NULL, ratings JSONB NOT NULL DEFAULT '{}'::jsonb, updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW())")
+    connection.commit()
 
 
 def persist_user_session(state: dict) -> None:
@@ -84,6 +105,8 @@ def persist_user_session(state: dict) -> None:
                     recommendations JSONB NOT NULL DEFAULT '[]'::jsonb
                 )"""
             )
+            if state.get("user_id"):
+                cursor.execute("UPDATE app_users SET ratings = %s::jsonb, updated_at = NOW() WHERE id = %s", (json.dumps({str(k): v for k, v in recommender.profile.items()}), state["user_id"]))
             cursor.execute(
                 """INSERT INTO user_sessions
                        (session_id, ratings, skipped, recommendations, completed_at, updated_at)
@@ -100,6 +123,87 @@ def persist_user_session(state: dict) -> None:
             )
 
 
+@app.post("/api/auth")
+def authenticate():
+    payload = request.get_json(silent=True) or {}
+    email = str(payload.get("email", "")).strip().lower()
+    password = payload.get("password", "")
+    action = payload.get("action")
+    if len(email) > 254 or "@" not in email or not isinstance(password, str) or len(password) < 8 or len(password) > 200:
+        return jsonify({"error": "Enter a valid email and a password of at least 8 characters."}), 400
+    try:
+        with database_connection() as connection:
+            ensure_accounts_table(connection)
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT id, password_hash, ratings FROM app_users WHERE email = %s", (email,))
+                row = cursor.fetchone()
+                if action == "signup":
+                    if row:
+                        return jsonify({"error": "An account with that email already exists."}), 409
+                    cursor.execute("INSERT INTO app_users (email, password_hash) VALUES (%s, %s) RETURNING id", (email, generate_password_hash(password)))
+                    user_id = cursor.fetchone()[0]
+                    ratings = {}
+                elif action == "login":
+                    if not row or not check_password_hash(row[1], password):
+                        return jsonify({"error": "Email or password is incorrect."}), 401
+                    user_id, ratings = row[0], row[2] or {}
+                else:
+                    return jsonify({"error": "Choose sign up or log in."}), 400
+        session.clear()
+        session["user_id"] = int(user_id)
+        session["email"] = email
+        session_id = uuid.uuid4().hex
+        recommender = model.new_session()
+        for aid, rating in ratings.items():
+            if int(aid) in recommender.catalog and isinstance(rating, int) and 1 <= rating <= 10:
+                recommender.add_rating(int(aid), rating)
+        state = {"session_id": session_id, "recommender": recommender, "pending": None, "done": False, "user_id": int(user_id)}
+        with sessions_lock:
+            sessions[session_id] = state
+            persist_user_session(state)
+            result = state_json(state)
+        result["session_id"] = session_id
+        result["email"] = email
+        return jsonify(result)
+    except Exception:
+        app.logger.exception("Account authentication failed")
+        return jsonify({"error": "Account storage is unavailable. Connect a Postgres database and try again."}), 503
+
+
+@app.post("/api/logout")
+def logout():
+    session.clear()
+    return jsonify({"ok": True})
+
+
+@app.get("/api/account/session")
+def account_session():
+    user_id = session.get("user_id")
+    if not user_id:
+        return jsonify({"error": "Please log in."}), 401
+    try:
+        with database_connection() as connection:
+            ensure_accounts_table(connection)
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT email, ratings FROM app_users WHERE id = %s", (user_id,))
+                row = cursor.fetchone()
+        if not row:
+            session.clear()
+            return jsonify({"error": "Please log in."}), 401
+        recommender = model.new_session()
+        for aid, rating in (row[1] or {}).items():
+            if int(aid) in recommender.catalog and isinstance(rating, int) and 1 <= rating <= 10:
+                recommender.add_rating(int(aid), rating)
+        session_id = uuid.uuid4().hex
+        state = {"session_id": session_id, "recommender": recommender, "pending": None, "done": False, "user_id": int(user_id)}
+        with sessions_lock:
+            sessions[session_id] = state
+            result = state_json(state)
+        result.update(session_id=session_id, email=row[0])
+        return jsonify(result)
+    except Exception:
+        app.logger.exception("Could not restore account profile")
+        return jsonify({"error": "Account storage is unavailable."}), 503
 def log_event(session_id: str, event: str, **details) -> None:
     """Append one structured, non-identifying session event to JSONL."""
     entry = {

@@ -26,18 +26,15 @@ recommender continues to use both CSV files. Include
 policy. Keep `data/anime.csv`, `templates/index.html`, and
 `models/ppo_actor.npz` in the repository so the deployment can load them.
 
-## Persist submitted ratings
+## Accounts and saved ratings
 
-The website appends rating events to the local JSONL log. On Vercel that log
-is under `/tmp`, so it is temporary. To keep submitted ratings, connect a
-Postgres database through the Vercel Marketplace (for example Neon) and connect
-it to the project. The app accepts `DATABASE_URL` / `ANIMERECC_DATABASE_URL`,
-the integration's prefixed `ANIMERECC_RATINGS_*_URL` variables, or its prefixed
-Postgres host/user/database/password variables. It creates a `user_sessions`
-table and keeps one row per session, updating the row as the user rates or
-skips titles. Each row contains the full rated profile, skipped titles, and,
-after completion, the recommendations shown. Session IDs are random; rows do
-not include IP addresses or account details.
+The website supports email/password sign-up and login. Connect a Postgres
+database through the Vercel Marketplace (for example Neon), configure its
+connection variables, and set `ANIMERECC_SECRET_KEY` to a long random value.
+The app creates `app_users` for password hashes and reusable rating profiles,
+plus `user_sessions` for session records. Passwords are stored as Werkzeug
+password hashes. Ratings follow the account across browser visits. The local
+JSONL event log remains available for investigation.
 
 You can review or export the collected rows in the database query tool:
 
@@ -48,15 +45,9 @@ FROM user_sessions
 ORDER BY updated_at DESC;
 ```
 
-Without a database URL, ratings still appear in the local JSONL log, but Vercel
-may discard that file. A database keeps rating events even if a function
-instance restarts; the interactive session itself can still expire because
-session state currently lives in function memory.
-
-Vercel instances are temporary: browser sessions live in function memory and
-can expire between requests or instance restarts. Logs are written under
-`/tmp` and may be discarded. This is suitable for a prototype deployment; use
-persistent storage for reliable session continuity.
+Sign-up and login require Postgres. Vercel function sessions can expire between
+requests or instance restarts; saved account ratings are restored from Postgres
+when a user returns.
 
 Then open [http://127.0.0.1:8000](http://127.0.0.1:8000). Port 8000 avoids the
 macOS service using port 5000. You can choose another port with `PORT=8080
