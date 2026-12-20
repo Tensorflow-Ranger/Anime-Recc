@@ -5,8 +5,12 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
-import torch
-from torch import nn
+try:
+    import torch
+    from torch import nn
+except ImportError:  # Web inference uses the exported NumPy actor weights.
+    torch = None
+    nn = None
 
 
 FEATURES = 6
@@ -33,10 +37,15 @@ def item_features(item, profile: dict[int, int], item_mean: float, global_mean: 
     ], dtype=np.float32)
 
 
-class SharedActorCritic(nn.Module):
+_ModuleBase = nn.Module if nn is not None else object
+
+
+class SharedActorCritic(_ModuleBase):
     """Score item/profile features with one shared actor and state critic."""
 
     def __init__(self) -> None:
+        if nn is None:
+            raise RuntimeError("PyTorch is required for PPO training and checkpoint conversion.")
         super().__init__()
         self.actor = nn.Sequential(nn.Linear(FEATURES, 64), nn.Tanh(), nn.Linear(64, 32), nn.Tanh(), nn.Linear(32, 1))
         self.critic = nn.Sequential(nn.Linear(FEATURES, 64), nn.Tanh(), nn.Linear(64, 1))
@@ -57,10 +66,30 @@ class SharedActorCritic(nn.Module):
 
 
 def load_actor(path: Path, device: str = "cpu") -> SharedActorCritic | None:
+    if torch is None:
+        return None
     if not path.exists():
         return None
     model = SharedActorCritic().to(device)
     model.load_state_dict(torch.load(path, map_location=device, weights_only=True))
     model.eval()
     return model
+
+
+class NumpyActor:
+    """Small actor-only inference model with no PyTorch runtime dependency."""
+
+    def __init__(self, path: Path):
+        archive = np.load(path)
+        self.layers = []
+        for index in (0, 2, 4):
+            self.layers.append((archive[f"actor__{index}__weight"], archive[f"actor__{index}__bias"]))
+
+    def __call__(self, features: np.ndarray) -> np.ndarray:
+        values = features
+        for index, (weight, bias) in enumerate(self.layers):
+            values = values @ weight.T + bias
+            if index < len(self.layers) - 1:
+                values = np.tanh(values)
+        return values[:, 0]
 

@@ -1,34 +1,61 @@
 # Hybrid anime recommender
 
-This is a first working version of a cold-start anime recommender built from
-`data/anime.csv` and `data/rating.csv`. It gathers ratings until the user is
-ready to finish, recommends at least 10 ratings, skips titles they have not
-seen, then returns the 5 unrated titles with the highest estimated ratings.
+This is a cold-start anime recommender built from `data/anime.csv` and
+`data/rating.csv`. The website presents a popularity-ordered gallery, lets
+users rate any titles they know, and returns ten recommendations when they
+choose to finish.
 
 ## Run it
 
 ```sh
-python3 -m pip install -r requirements.txt
+python3 -m pip install -r requirements-training.txt
 python3 webapp.py
 ```
 
 ## Deploy to Vercel
 
 Vercel detects the Flask application exported as `app` from the root
-`app.py`, and installs the packages in `requirements.txt`. Import this
-repository into Vercel and deploy with the project root set to this directory.
+`app.py`, uses Python 3.12 from `.python-version`, and installs packages from
+`requirements.txt`. Import this repository into Vercel and deploy with the
+project root set to this directory. `vercel.json` sets the function duration.
 
-The two catalog files are required at `data/anime.csv` and
-`data/rating.csv`. Both CSVs are tracked with Git LFS; `.gitignore` continues
-to exclude other files under `data/`. Push the LFS objects as well as the Git
-commit before deploying (for example, `git lfs push origin master`). Vercel
-supports Git LFS for connected Git deployments. Check your Git host's LFS
-storage and bandwidth quotas because `rating.csv` is about 106 MB.
+The website uses the PPO actor and `data/anime.csv`; it does not load
+`data/rating.csv` or build the collaborative filtering matrix. The terminal
+recommender continues to use both CSV files. Include
+`models/ppo_actor.npz` in the deployment so the website can load its
+policy. Keep `data/anime.csv`, `templates/index.html`, and
+`models/ppo_actor.npz` in the repository so the deployment can load them.
+
+## Persist submitted ratings
+
+The website appends rating events to the local JSONL log. On Vercel that log
+is under `/tmp`, so it is temporary. To keep submitted ratings, connect a
+Postgres database through the Vercel Marketplace (for example Neon) and connect
+it to the project. The app accepts `DATABASE_URL` / `ANIMERECC_DATABASE_URL`,
+the integration's prefixed `ANIMERECC_RATINGS_*_URL` variables, or its prefixed
+Postgres host/user/database/password variables. It creates a `rating_events`
+table and inserts each submitted rating. A changed
+rating is recorded as another event. Rows include the title ID, title, genres,
+rating, timestamp, and a random session ID; they do not include IP addresses
+or account details.
+
+You can review or export the collected rows in the database query tool:
+
+```sql
+SELECT created_at, session_id, anime_id, anime_name, rating, genres
+FROM rating_events
+ORDER BY created_at;
+```
+
+Without a database URL, ratings still appear in the local JSONL log, but Vercel
+may discard that file. A database keeps rating events even if a function
+instance restarts; the interactive session itself can still expire because
+session state currently lives in function memory.
 
 Vercel instances are temporary: browser sessions live in function memory and
-can expire between requests, and logs are written under `/tmp` and may be
-discarded. Use persistent storage if sessions or logs need to survive instance
-restarts.
+can expire between requests or instance restarts. Logs are written under
+`/tmp` and may be discarded. This is suitable for a prototype deployment; use
+persistent storage for reliable session continuity.
 
 Then open [http://127.0.0.1:8000](http://127.0.0.1:8000). Port 8000 avoids the
 macOS service using port 5000. You can choose another port with `PORT=8080
@@ -50,9 +77,11 @@ toward the recommended minimum. The web interface shows a finish button after
 
 ### Offline shared PPO policy
 
-Train a shared actor and critic from the MAL ratings file:
+Install training dependencies and train a shared actor and critic from the
+MAL ratings file:
 
 ```sh
+python3 -m pip install -r requirements-training.txt
 python3 train_ppo.py --episodes 4000
 ```
 
@@ -62,10 +91,12 @@ PPO trains one policy across all sampled users. Candidate features contain the
 catalog's support-shrunk average, popularity, current profile's mean score, and
 genre preference computed from ratings already revealed to the simulated user.
 The held-out reward score is never included in those candidate features. The
-trained shared checkpoint is saved at `models/ppo_actor_critic.pt`; when present,
-the web and terminal recommender use its actor to rank prompts and final picks.
-Without a checkpoint, the existing bandit and collaborative ranking remain the
-fallback. This is a ratings-driven simulated user environment rather than
+trained shared checkpoint is saved at `models/ppo_actor_critic.pt`. The website
+runs a catalog-only PPO recommender: it uses catalog rating and popularity as
+priors, asks an initial familiar title, then ranks subsequent prompts and final
+picks with the PPO actor. It needs no historical ratings matrix at runtime.
+The terminal hybrid recommender still uses its actor alongside collaborative
+filtering. This is a ratings-driven simulated user environment rather than
 interactive online training.
 
 ### Larger-data PPO run
@@ -152,9 +183,10 @@ is not user-disjoint.
   Jikan as a fallback; this needs an internet connection. If both services are
   unavailable, the interface reports that the English title could not be loaded.
 
-The model uses an in-memory sparse user–anime matrix, so the full ratings file
-is loaded at startup. This is a prototype: web sessions and bandit feedback are
-kept in memory and reset when the server restarts. Offline validation,
+The terminal hybrid recommender uses an in-memory sparse user–anime matrix, so
+it loads the full ratings file at startup. The website does not. This is a
+prototype: web sessions and feedback are kept in memory and reset when the
+server restarts. Offline validation,
 persistent user profiles, and production serving have not been added yet.
 
 ## Session investigation logs

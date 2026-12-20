@@ -11,13 +11,13 @@ from pathlib import Path
 
 from flask import Flask, jsonify, render_template, request
 
-from recommender import HybridRecommender
+from recommender import PPORecommender
 
 
 ROOT = Path(__file__).resolve().parent
 app = Flask(__name__)
-print("Loading anime catalog and historical ratings…")
-model = HybridRecommender(ROOT / "data" / "anime.csv", ROOT / "data" / "rating.csv")
+print("Loading anime catalog and PPO policy…")
+model = PPORecommender(ROOT / "data" / "anime.csv")
 sessions: dict[str, dict] = {}
 sessions_lock = threading.RLock()
 TARGET_RATINGS = 10
@@ -26,6 +26,52 @@ TARGET_RATINGS = 10
 DEFAULT_LOG_PATH = Path("/tmp/recommendation_sessions.jsonl") if os.environ.get("VERCEL") else ROOT / "logs" / "recommendation_sessions.jsonl"
 LOG_PATH = Path(os.environ.get("ANIMERECC_LOG_PATH", DEFAULT_LOG_PATH))
 log_lock = threading.Lock()
+
+
+def persist_rating_event(session_id: str, item, rating: int) -> None:
+    """Persist an anonymous rating event when a Postgres URL is configured."""
+    env = os.environ
+    database_url = next((env[key] for key in (
+        "ANIMERECC_RATINGS_DATABASE_URL",
+        "ANIMERECC_RATINGS_POSTGRES_URL",
+        "ANIMERECC_RATINGS_POSTGRES_PRISMA_URL",
+        "ANIMERECC_RATINGS_POSTGRES_URL_NON_POOLING",
+        "ANIMERECC_DATABASE_URL", "DATABASE_URL", "POSTGRES_URL",
+    ) if env.get(key)), None)
+    pg_host = env.get("ANIMERECC_RATINGS_PGHOST") or env.get("ANIMERECC_RATINGS_POSTGRES_HOST")
+    pg_database = env.get("ANIMERECC_RATINGS_PGDATABASE") or env.get("ANIMERECC_RATINGS_POSTGRES_DATABASE")
+    pg_user = env.get("ANIMERECC_RATINGS_PGUSER") or env.get("ANIMERECC_RATINGS_POSTGRES_USER")
+    pg_password = env.get("ANIMERECC_RATINGS_PGPASSWORD") or env.get("ANIMERECC_RATINGS_POSTGRES_PASSWORD")
+    pg_port = env.get("ANIMERECC_RATINGS_PGPORT") or env.get("ANIMERECC_RATINGS_POSTGRES_PORT") or "5432"
+    if not database_url and not all((pg_host, pg_database, pg_user, pg_password)):
+        return
+    import psycopg
+
+    if database_url:
+        connection_context = psycopg.connect(database_url, connect_timeout=5)
+    else:
+        connection_context = psycopg.connect(
+            host=pg_host, dbname=pg_database, user=pg_user, password=pg_password,
+            port=int(pg_port), sslmode="require", connect_timeout=5,
+        )
+    with connection_context as connection:
+        with connection.cursor() as cursor:
+            cursor.execute(
+                """CREATE TABLE IF NOT EXISTS rating_events (
+                    id BIGSERIAL PRIMARY KEY,
+                    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+                    session_id TEXT NOT NULL,
+                    anime_id INTEGER NOT NULL,
+                    anime_name TEXT NOT NULL,
+                    rating SMALLINT NOT NULL CHECK (rating BETWEEN 1 AND 10),
+                    genres JSONB NOT NULL DEFAULT '[]'::jsonb
+                )"""
+            )
+            cursor.execute(
+                """INSERT INTO rating_events (session_id, anime_id, anime_name, rating, genres)
+                   VALUES (%s, %s, %s, %s, %s::jsonb)""",
+                (session_id, item.anime_id, item.name, rating, json.dumps(list(item.genres))),
+            )
 
 
 def log_event(session_id: str, event: str, **details) -> None:
@@ -61,7 +107,7 @@ def state_json(state: dict) -> dict:
         "rated": len(recommender.profile),
         "target": TARGET_RATINGS,
         "done": done,
-        "can_finish": len(recommender.profile) >= TARGET_RATINGS and not done,
+        "can_finish": bool(recommender.profile) and not done,
         "skipped": len(recommender.skipped),
     }
     if done:
@@ -118,6 +164,49 @@ def get_session(session_id: str):
         return jsonify(state_json(state))
 
 
+@app.get("/api/session/<session_id>/gallery")
+def gallery(session_id: str):
+    offset = max(0, request.args.get("offset", default=0, type=int))
+    limit = min(48, max(1, request.args.get("limit", default=24, type=int)))
+    with sessions_lock:
+        state = sessions.get(session_id)
+        if state is None:
+            return jsonify({"error": "This session has expired. Start a new one."}), 404
+        recommender = state["recommender"]
+        pool = [aid for aid in recommender.popular_prompt_ids
+                if aid not in recommender.skipped and recommender._eligible_candidate(recommender.catalog[aid])]
+        items = [{**item_json(recommender.catalog[aid]),
+                  "user_rating": recommender.profile.get(aid)} for aid in pool[offset:offset + limit]]
+        return jsonify({"items": items, "next_offset": offset + len(items), "has_more": offset + len(items) < len(pool)})
+
+
+@app.post("/api/session/<session_id>/rate")
+def rate_gallery_item(session_id: str):
+    payload = request.get_json(silent=True) or {}
+    anime_id, rating = payload.get("anime_id"), payload.get("rating")
+    if not isinstance(anime_id, int) or isinstance(anime_id, bool) or not isinstance(rating, int) or isinstance(rating, bool) or not 1 <= rating <= 10:
+        return jsonify({"error": "Choose a rating from 1 to 10."}), 400
+    with sessions_lock:
+        state = sessions.get(session_id)
+        if state is None:
+            return jsonify({"error": "This session has expired. Start a new one."}), 404
+        recommender = state["recommender"]
+        if anime_id not in recommender.catalog or not recommender._eligible_candidate(recommender.catalog[anime_id]):
+            return jsonify({"error": "This anime is unavailable."}), 404
+        item = recommender.catalog[anime_id]
+        try:
+            persist_rating_event(session_id, item, rating)
+        except Exception:
+            app.logger.exception("Could not persist submitted anime rating")
+            return jsonify({"error": "Your rating could not be saved. Please try again."}), 503
+        recommender.add_rating(anime_id, rating)
+        log_event(session_id, "answer_recorded", prompt=item_json(item),
+                  answer={"kind": "rating", "rating": rating}, rated_count=len(recommender.profile),
+                  skipped_count=len(recommender.skipped))
+        return jsonify({"rated": len(recommender.profile), "target": TARGET_RATINGS,
+                        "can_finish": len(recommender.profile) >= TARGET_RATINGS})
+
+
 @app.post("/api/session/<session_id>/answer")
 def answer(session_id: str):
     payload = request.get_json(silent=True) or {}
@@ -156,8 +245,6 @@ def finish_session(session_id: str):
         state = sessions.get(session_id)
         if state is None:
             return jsonify({"error": "This session has expired. Start a new one."}), 404
-        if len(state["recommender"].profile) < TARGET_RATINGS:
-            return jsonify({"error": f"Rate at least {TARGET_RATINGS} anime before finishing."}), 400
         state["done"] = True
         state["pending"] = None
         result = state_json(state)

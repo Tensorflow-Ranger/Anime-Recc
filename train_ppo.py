@@ -148,6 +148,14 @@ def main() -> None:
     args.output.parent.mkdir(parents=True, exist_ok=True)
     torch.save(model.state_dict(), args.output)
     print(f"Saved shared actor–critic to {args.output}")
+    if args.output.name == "ppo_actor_critic.pt":
+        web_actor = args.output.with_name("ppo_actor.npz")
+        np.savez(web_actor, **{
+            key.replace(".", "__"): value.detach().cpu().numpy()
+            for key, value in model.state_dict().items()
+            if key.startswith("actor.")
+        })
+        print(f"Saved web inference actor to {web_actor}")
 
 
 if __name__ == "__main__":

@@ -10,7 +10,7 @@
     * { box-sizing:border-box }
     body { margin:0; min-height:100vh; color:var(--text); background:radial-gradient(ellipse at 50% -20%,#33264d 0,transparent 52%),var(--bg); font:16px/1.5 ui-sans-serif,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif }
     button { color:inherit; font:inherit }
-    .shell { width:min(100% - 36px,900px); margin:0 auto; padding:30px 0 64px }
+    .shell { width:min(100% - 36px,1240px); margin:0 auto; padding:30px 0 64px }
     header { display:flex; align-items:center; justify-content:space-between; gap:16px; margin-bottom:58px }
     .brand { display:flex; align-items:center; gap:11px; font-weight:750; letter-spacing:-.03em }
     .brand-mark { width:34px; height:34px; display:grid; place-items:center; border-radius:11px; color:#261729; background:linear-gradient(145deg,var(--pink),var(--violet)); font-size:19px }
@@ -46,20 +46,35 @@
     .results-head { text-align:center; margin-bottom:25px }
     .results-head h1 { font-size:clamp(33px,6vw,48px) }
     .results-head p { color:var(--muted); margin:0 }
-    .recommendation { display:grid; grid-template-columns:48px 1fr auto; gap:17px; align-items:center; padding:20px; border:1px solid var(--line); border-radius:16px; background:#1a1a27d9; margin:10px 0 }
+    .recommendation { display:grid; grid-template-columns:48px 1fr; gap:17px; align-items:center; padding:20px; border:1px solid var(--line); border-radius:16px; background:#1a1a27d9; margin:10px 0 }
     .rank { width:40px; height:40px; display:grid; place-items:center; border-radius:13px; background:#362d45; color:var(--violet); font-weight:800 }
     .rec-title { font-size:17px; font-weight:700; letter-spacing:-.02em }
     .rec-genres { display:flex; flex-wrap:wrap; gap:6px; margin-top:7px }
     .rec-genres .chip { padding:3px 8px; font-size:11px }
-    .score { color:var(--green); font-weight:800; white-space:nowrap }
-    .score small { display:block; color:var(--muted); font-size:10px; text-align:right; font-weight:500 }
     .result-actions { text-align:center; margin-top:28px }
     .finish-actions { max-width:650px; margin:16px auto 0; text-align:center }
     .finish-note { color:var(--muted); font-size:12px; margin:10px 0 0 }
     .restart { padding:12px 20px; border:0; border-radius:12px; background:linear-gradient(110deg,var(--pink),var(--violet)); color:#211829; font-weight:800; cursor:pointer }
     .footnote { max-width:500px; margin:15px auto 0; color:#858294; font-size:12px }
     .hidden { display:none !important }
-    @media (max-width:560px) { .shell{width:min(100% - 24px,900px);padding-top:20px} header{margin-bottom:43px}.rating-grid{gap:5px}.rating-button{border-radius:9px;font-size:14px}.recommendation{grid-template-columns:40px 1fr;gap:12px;padding:15px}.rank{width:36px;height:36px}.score{grid-column:2;display:flex;gap:5px;align-items:baseline}.score small{display:inline}.card{border-radius:18px} }
+    .gallery-head { display:flex; justify-content:space-between; align-items:end; gap:20px; margin:18px 0 22px }
+    .gallery-head h1 { margin:8px 0 5px; font-size:clamp(30px,5vw,44px) }
+    .gallery-head p { color:var(--muted); margin:0 }
+    .gallery-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:18px }
+    .anime-card { overflow:hidden; border:1px solid var(--line); border-radius:16px; background:var(--panel); box-shadow:0 12px 34px #0002 }
+    .cover { display:block; width:100%; aspect-ratio:3/4; object-fit:cover; background:linear-gradient(135deg,#33264d,#1a1a27) }
+    .anime-info { padding:13px }
+    .anime-title { min-height:42px; margin:0 0 8px; font-size:15px; line-height:1.35 }
+    .anime-meta { display:flex; justify-content:space-between; color:var(--muted); font-size:12px; margin-bottom:10px }
+    .card-rating { display:grid; grid-template-columns:repeat(5,1fr); gap:5px }
+    .card-rating button { border:1px solid #444354; border-radius:7px; background:var(--panel2); padding:5px 0; font-size:12px; cursor:pointer }
+    .card-rating button:hover,.card-rating button.selected { border-color:var(--pink); background:#53334b; color:white }
+    .load-status { color:var(--muted); text-align:center; padding:25px }
+    .load-status button { border:1px solid var(--line); background:var(--panel); border-radius:10px; padding:10px 16px; cursor:pointer }
+    .rating-total { color:var(--green); font-weight:700; white-space:nowrap }
+    .sticky-submit { position:fixed; z-index:20; left:0; right:0; bottom:0; padding:14px 18px max(14px,env(safe-area-inset-bottom)); background:linear-gradient(180deg,transparent,#11111bee 26%); display:flex; justify-content:center; pointer-events:none }
+    .sticky-submit button { pointer-events:auto; width:min(100%,420px); box-shadow:0 10px 34px #0008; }
+    @media (max-width:560px) { .shell{width:min(100% - 24px,1240px);padding-top:20px} header{margin-bottom:28px}.gallery-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.anime-info{padding:10px}.anime-title{font-size:13px;min-height:36px}.card-rating{gap:3px}.card-rating button{font-size:11px;padding:4px 0}.gallery-head{align-items:start;flex-direction:column}.recommendation{grid-template-columns:40px 1fr;gap:12px;padding:15px}.rank{width:36px;height:36px} }
     @media (prefers-reduced-motion:reduce) { *,*::before,*::after{scroll-behavior:auto!important;transition:none!important} }
   </style>
 </head>
@@ -71,39 +86,17 @@
     </header>
 
     <section id="surveyView">
-      <div class="intro">
-        <div class="eyebrow">A little about your anime taste</div>
-        <h1>Find your next<br>favorite story.</h1>
-        <p>Rate anime you’ve seen until you’re ready. We recommend at least 10 ratings for better picks.</p>
-      </div>
-      <div class="progress-wrap" aria-label="Rating progress">
-        <div class="progress-meta"><span id="progressLabel">Your preference profile</span><span id="progressCount">0 ratings · 10 recommended</span></div>
-        <div class="progress-track"><div class="progress-fill" id="progressFill"></div></div>
-      </div>
-      <article class="card" id="promptCard" aria-live="polite">
-        <div class="card-top"><span id="promptLabel">A title from the anime catalog</span><span class="spark" aria-hidden="true">✧</span></div>
-        <h2 id="animeName">Loading recommendations…</h2>
-        <sub class="jp-title hidden" id="animeSub"></sub>
-        <div class="genres" id="genres"></div>
-        <p class="question">How would you rate this anime?</p>
-        <div class="rating-grid" id="ratingGrid" role="group" aria-label="Rate from 1 to 10"></div>
-        <div class="rating-ends"><span>Not for me</span><span>Loved it</span></div>
-        <div class="divider"></div>
-        <button class="unseen" id="unseenButton" type="button">I haven’t seen this one</button>
-        <p class="hint">Unseen titles are skipped and don’t count toward your ratings.</p>
-        <p class="error" id="error" role="status"></p>
-      </article>
-      <div class="finish-actions hidden" id="finishActions">
-        <button class="restart" id="finishButton" type="button">I’m done — show my 10 picks</button>
-        <p class="finish-note">You’ve reached the recommended minimum. Add more ratings for a stronger profile, or finish now.</p>
-      </div>
+      <div class="gallery-head"><div><div class="eyebrow">Your anime shelf</div><h1>What have you watched?</h1><p>Rate only anime you’ve watched and feel sure about. Leave unseen or uncertain titles unrated. Submitted ratings are recorded anonymously.</p></div><div class="rating-total" id="ratingTotal">0 ratings · 10 recommended</div></div>
+      <div class="gallery-grid" id="galleryGrid" aria-live="polite"></div>
+      <div class="load-status" id="loadStatus">Loading popular anime…</div>
+      <p class="error" id="error" role="status"></p>
     </section>
 
     <section id="resultsView" class="results hidden">
       <div class="results-head">
         <div class="eyebrow">Made for your taste</div>
         <h1>Your next ten.</h1>
-        <p>Based on your ratings and other viewers’ rating patterns.</p>
+        <p>Ranked from your ratings, anime genres, and catalog details.</p>
       </div>
       <div id="recommendations"></div>
       <div class="result-actions">
@@ -111,6 +104,7 @@
         <p class="footnote">Predicted ratings are estimates based on your feedback and historical ratings.</p>
       </div>
     </section>
+    <div class="sticky-submit" id="stickySubmit"><button class="restart" id="finishButton" type="button">Get recommendations · 0 rated</button></div>
   </main>
   <script>
     const sessionKey = 'animatch-session';
@@ -121,40 +115,30 @@
     async function lookupAnimeTitles(malId) {
       if (titleLookups.has(malId)) return titleLookups.get(malId);
       const lookup = (async () => {
-        const wait = 2100 - (Date.now() - lastTitleLookupAt);
+        const wait = 350 - (Date.now() - lastTitleLookupAt);
         if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
         lastTitleLookupAt = Date.now();
-        let aniListTitle = null;
-        try {
-          const response = await fetch('https://graphql.anilist.co', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-            body: JSON.stringify({
-              query: 'query ($malId: Int) { Media(idMal: $malId, type: ANIME) { title { english romaji } } }',
-              variables: { malId }
-            })
-          });
-          if (!response.ok) throw new Error(`AniList returned ${response.status}`);
-          const data = await response.json();
-          aniListTitle = data.data?.Media?.title || null;
-          if (aniListTitle?.english) return aniListTitle;
-        } catch (_) {
-          // Fall through to MyAnimeList-backed Jikan lookup.
-        }
-        const response = await fetch(`https://api.jikan.moe/v4/anime/${malId}`);
-        if (!response.ok) throw new Error(`Title services returned ${response.status}`);
+        const endpoint = new URL('https://kitsu.io/api/edge/mappings');
+        endpoint.searchParams.set('filter[externalSite]', 'myanimelist/anime');
+        endpoint.searchParams.set('filter[externalId]', String(malId));
+        endpoint.searchParams.set('include', 'item');
+        endpoint.searchParams.set('fields[anime]', 'titles,posterImage');
+        const response = await fetch(endpoint);
+        if (!response.ok) throw new Error(`Kitsu returned ${response.status}`);
         const data = await response.json();
-        const jikanTitle = data.data;
-        if (!jikanTitle) throw new Error('No title match');
-        const jikanEnglish = jikanTitle.title_english
-          || jikanTitle.titles?.find((entry) => entry.type === 'English')?.title
-          || null;
+        const mapping = data.data?.[0];
+        const itemRef = mapping?.relationships?.item?.data;
+        const anime = data.included?.find((entry) => entry.type === itemRef?.type && entry.id === itemRef?.id);
+        const attrs = anime?.attributes || {};
+        const titles = attrs.titles || {};
+        const posters = attrs.posterImage || {};
         return {
-          english: jikanEnglish || aniListTitle?.english || null,
-          romaji: aniListTitle?.romaji || jikanTitle.title || null
+          english: titles.en || titles.en_us || null,
+          romaji: titles.en_jp || attrs.canonicalTitle || null,
+          image: posters.original || posters.large || posters.medium || ''
         };
       })();
-      titleLookups.set(malId, lookup);
+        titleLookups.set(malId, lookup);
       return lookup;
     }
     async function resolveAnimeTitle(item, titleElement, subtitleElement, isCurrent) {
@@ -178,33 +162,21 @@
         showError('Could not load the English title. Check your internet connection and refresh.');
       }
     }
-    const grid = document.getElementById('ratingGrid');
-    for (let score = 1; score <= 10; score += 1) {
-      const button = document.createElement('button');
-      button.className = 'rating-button';
-      button.type = 'button';
-      button.textContent = score;
-      button.setAttribute('aria-label', `Rate ${score} out of 10`);
-      button.addEventListener('click', () => sendAnswer(score));
-      grid.append(button);
-    }
-
+    let galleryOffset = 0, galleryHasMore = true, galleryLoading = false;
+    const galleryItems = new Map();
     function showError(message) { document.getElementById('error').textContent = message || ''; }
     function setBusy(value) {
       busy = value;
-      document.getElementById('promptCard').classList.toggle('loading', value);
+      document.getElementById('surveyView').classList.toggle('loading', value);
     }
     function render(state) {
       document.getElementById('stepTag').textContent = state.done ? 'Your recommendations' : 'Personalize at your pace';
-      document.getElementById('progressCount').textContent = state.rated < state.target
-        ? `${state.rated} ratings · ${state.target} recommended`
-        : `${state.rated} ratings · minimum reached`;
-      document.getElementById('progressFill').style.width = `${Math.min(100, state.rated / state.target * 100)}%`;
-      document.getElementById('progressLabel').textContent = state.rated >= state.target
-        ? 'Ready when you are' : 'Building your preference profile';
+      document.getElementById('ratingTotal').textContent = `${state.rated} ratings · ${state.target} recommended`;
+      document.getElementById('finishButton').textContent = `Get recommendations · ${state.rated} rated`;
       if (state.done) {
         document.getElementById('surveyView').classList.add('hidden');
         document.getElementById('resultsView').classList.remove('hidden');
+        document.getElementById('stickySubmit').classList.add('hidden');
         const list = document.getElementById('recommendations');
         list.replaceChildren();
         state.recommendations.forEach((item, index) => {
@@ -221,32 +193,53 @@
             const tag = document.createElement('span'); tag.className = 'chip'; tag.textContent = genre; tags.append(tag);
           });
           details.append(title, tags);
-          const score = document.createElement('div'); score.className = 'score';
-          score.append(document.createTextNode(`${item.predicted_rating}/10`));
-          const scoreLabel = document.createElement('small'); scoreLabel.textContent = 'predicted'; score.append(scoreLabel);
-          row.append(rank, details, score); list.append(row);
+          row.append(rank, details); list.append(row);
         });
       } else {
         document.getElementById('surveyView').classList.remove('hidden');
         document.getElementById('resultsView').classList.add('hidden');
-        document.getElementById('finishActions').classList.toggle('hidden', !state.can_finish);
-        const animeName = document.getElementById('animeName');
-        animeName.dataset.animeId = state.prompt.anime_id;
-        animeName.textContent = 'Loading English title…';
-        const animeSub = document.getElementById('animeSub');
-        animeSub.textContent = '';
-        animeSub.classList.add('hidden');
-        const promptId = state.prompt.anime_id;
-        resolveAnimeTitle(state.prompt, animeName, animeSub,
-          () => Number(animeName.dataset.animeId) === promptId);
-        document.getElementById('genres').replaceChildren();
-        (state.prompt.genres.length ? state.prompt.genres : ['Genre unknown']).slice(0, 6).forEach((genre) => {
-          const tag = document.createElement('span'); tag.className = 'chip'; tag.textContent = genre;
-          document.getElementById('genres').append(tag);
-        });
-        document.getElementById('promptLabel').textContent = state.skipped ? `Prompt ${state.rated + state.skipped + 1} · ${state.skipped} skipped` : 'A title from the anime catalog';
+        document.getElementById('stickySubmit').classList.remove('hidden');
+        document.getElementById('loadStatus').classList.remove('hidden');
+        if (!galleryItems.size) loadGallery();
       }
       showError('');
+    }
+    function makeAnimeCard(item, popularityRank) {
+      const card = document.createElement('article'); card.className = 'anime-card'; card.dataset.animeId = item.anime_id;
+      const cover = document.createElement('img'); cover.className = 'cover'; cover.alt = `Cover art for ${item.name}`;
+      cover.loading = 'lazy'; cover.src = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 4"%3E%3Crect width="3" height="4" fill="%23222231"/%3E%3C/svg%3E';
+      const info = document.createElement('div'); info.className = 'anime-info';
+      const title = document.createElement('h2'); title.className = 'anime-title'; title.textContent = item.name;
+      const meta = document.createElement('div'); meta.className = 'anime-meta';
+      const score = document.createElement('span'); score.textContent = item.rating ? `★ ${Number(item.rating).toFixed(1)}` : '';
+      meta.append(score);
+      const controls = document.createElement('div'); controls.className = 'card-rating'; controls.setAttribute('aria-label', `Rate ${item.name} from 1 to 10`);
+      for (let value = 1; value <= 10; value++) { const button = document.createElement('button'); button.type = 'button'; button.textContent = value; button.setAttribute('aria-label', `Rate ${value} out of 10`); if (item.user_rating === value) button.classList.add('selected'); button.addEventListener('click', () => rateCard(item.anime_id, value, controls)); controls.append(button); }
+      info.append(title, meta, controls); card.append(cover, info);
+      lookupAnimeTitles(item.anime_id).then((titles) => { if (!card.isConnected) return; if (titles.english) title.textContent = titles.english; if (titles.image) cover.src = titles.image; }).catch(() => {});
+      return card;
+    }
+    async function loadGallery() {
+      if (galleryLoading || !galleryHasMore || !sessionId) return;
+      galleryLoading = true; const status = document.getElementById('loadStatus'); status.textContent = 'Loading more popular anime…';
+      try {
+        const page = await requestJson(`/api/session/${sessionId}/gallery?offset=${galleryOffset}&limit=24`);
+        page.items.forEach((item) => { galleryItems.set(item.anime_id, item); document.getElementById('galleryGrid').append(makeAnimeCard(item, galleryOffset + 1)); galleryOffset += 1; });
+        galleryHasMore = page.has_more;
+        status.textContent = galleryHasMore ? 'Scroll to load more' : 'You’ve reached the end of the catalog';
+      } catch (error) { status.textContent = error.message; }
+      finally { galleryLoading = false; }
+    }
+    async function rateCard(animeId, rating, controls) {
+      if (!sessionId) return;
+      controls.querySelectorAll('button').forEach((button) => { button.disabled = true; });
+      try {
+        const state = await requestJson(`/api/session/${sessionId}/rate`, { method: 'POST', body: JSON.stringify({ anime_id: animeId, rating }) });
+        galleryItems.get(animeId).user_rating = rating;
+        controls.querySelectorAll('button').forEach((button, index) => { button.disabled = false; button.classList.toggle('selected', index + 1 === rating); });
+        document.getElementById('ratingTotal').textContent = `${state.rated} ratings · ${state.target} recommended`;
+        document.getElementById('finishButton').textContent = `Get recommendations · ${state.rated} rated`;
+      } catch (error) { controls.querySelectorAll('button').forEach((button) => { button.disabled = false; }); showError(error.message); }
     }
     async function requestJson(url, options = {}) {
       const response = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...options });
@@ -291,11 +284,11 @@
       } catch (error) { showError(error.message); }
       finally { setBusy(false); }
     }
-    document.getElementById('unseenButton').addEventListener('click', () => sendAnswer('unseen'));
     document.getElementById('finishButton').addEventListener('click', finishSession);
     document.getElementById('restartButton').addEventListener('click', () => {
-      sessionStorage.removeItem(sessionKey); sessionId = null; startSession();
+      sessionStorage.removeItem(sessionKey); sessionId = null; galleryOffset = 0; galleryHasMore = true; galleryItems.clear(); document.getElementById('galleryGrid').replaceChildren(); startSession();
     });
+    window.addEventListener('scroll', () => { if (window.innerHeight + window.scrollY >= document.body.offsetHeight - 600) loadGallery(); }, { passive: true });
     restoreSession();
   </script>
 </body>
