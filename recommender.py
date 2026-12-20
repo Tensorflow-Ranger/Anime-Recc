@@ -39,6 +39,11 @@ def is_later_season(name: str) -> bool:
     return bool(LATER_SEASON.search(name) or KNOWN_SEQUEL_MARKER.search(name))
 
 
+def english_title_has_season(title: str) -> bool:
+    """Exclude titles explicitly labeled as a season in English metadata."""
+    return bool(re.search(r"\bseason\b", str(title), re.IGNORECASE))
+
+
 @dataclass
 class Candidate:
     anime_id: int
@@ -61,6 +66,7 @@ class HybridRecommender:
         for target, alternates in {
             "anime_id": ("mal_id", "animeid"), "name": ("name", "title"),
             "genre": ("genre", "genres", "genres_detailed"),
+            "english_name": ("english name", "english_name", "title_english"),
             "type": ("type",), "episodes": ("episodes",),
             "rating": ("score",), "members": ("members", "scored_by", "scoredby"),
         }.items():
@@ -73,6 +79,7 @@ class HybridRecommender:
         anime = anime.loc[
             (anime["type"].astype(str).str.casefold() != "movie")
             & ~anime["name"].astype(str).map(is_later_season)
+            & ~anime.get("english_name", pd.Series("", index=anime.index)).astype(str).map(english_title_has_season)
         ].copy()
         # -1 means watched without a score. It is intentionally not used as a rating.
         rating_columns = pd.read_csv(ratings_path, nrows=0).columns
@@ -358,6 +365,7 @@ class PPORecommender:
         for target, alternates in {
             "anime_id": ("mal_id", "animeid"), "name": ("name", "title"),
             "genre": ("genre", "genres", "genres_detailed"), "type": ("type",),
+            "english_name": ("english name", "english_name", "title_english"),
             "episodes": ("episodes",), "rating": ("score",),
             "members": ("members", "scored_by", "scoredby"),
         }.items():
@@ -368,6 +376,7 @@ class PPORecommender:
         anime = anime.loc[
             (anime["type"].astype(str).str.casefold() != "movie")
             & ~anime["name"].astype(str).map(is_later_season)
+            & ~anime.get("english_name", pd.Series("", index=anime.index)).astype(str).map(english_title_has_season)
         ].copy()
         self.catalog: dict[int, Candidate] = {}
         for row in anime.itertuples(index=False):
