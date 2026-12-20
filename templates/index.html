@@ -46,7 +46,8 @@
     .results-head { text-align:center; margin-bottom:25px }
     .results-head h1 { font-size:clamp(33px,6vw,48px) }
     .results-head p { color:var(--muted); margin:0 }
-    .recommendation { display:grid; grid-template-columns:48px 1fr; gap:17px; align-items:center; padding:20px; border:1px solid var(--line); border-radius:16px; background:#1a1a27d9; margin:10px 0 }
+    .recommendation { display:grid; grid-template-columns:48px 64px 1fr; gap:17px; align-items:center; padding:20px; border:1px solid var(--line); border-radius:16px; background:#1a1a27d9; margin:10px 0 }
+    .rec-cover { width:64px; aspect-ratio:3/4; object-fit:cover; border-radius:9px; background:#222231 }
     .rank { width:40px; height:40px; display:grid; place-items:center; border-radius:13px; background:#362d45; color:var(--violet); font-weight:800 }
     .rec-title { font-size:17px; font-weight:700; letter-spacing:-.02em }
     .rec-genres { display:flex; flex-wrap:wrap; gap:6px; margin-top:7px }
@@ -74,7 +75,7 @@
     .rating-total { color:var(--green); font-weight:700; white-space:nowrap }
     .sticky-submit { position:fixed; z-index:20; left:0; right:0; bottom:0; padding:14px 18px max(14px,env(safe-area-inset-bottom)); background:linear-gradient(180deg,transparent,#11111bee 26%); display:flex; justify-content:center; pointer-events:none }
     .sticky-submit button { pointer-events:auto; width:min(100%,420px); box-shadow:0 10px 34px #0008; }
-    @media (max-width:560px) { .shell{width:min(100% - 24px,1240px);padding-top:20px} header{margin-bottom:28px}.gallery-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.anime-info{padding:10px}.anime-title{font-size:13px;min-height:36px}.card-rating{gap:3px}.card-rating button{font-size:11px;padding:4px 0}.gallery-head{align-items:start;flex-direction:column}.recommendation{grid-template-columns:40px 1fr;gap:12px;padding:15px}.rank{width:36px;height:36px} }
+    @media (max-width:560px) { .shell{width:min(100% - 24px,1240px);padding-top:20px} header{margin-bottom:28px}.gallery-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.anime-info{padding:10px}.anime-title{font-size:13px;min-height:36px}.card-rating{gap:3px}.card-rating button{font-size:11px;padding:4px 0}.gallery-head{align-items:start;flex-direction:column}.recommendation{grid-template-columns:36px 54px 1fr;gap:10px;padding:15px}.rec-cover{width:54px}.rank{width:36px;height:36px} }
     @media (prefers-reduced-motion:reduce) { *,*::before,*::after{scroll-behavior:auto!important;transition:none!important} }
   </style>
 </head>
@@ -183,17 +184,19 @@
           const row = document.createElement('article');
           row.className = 'recommendation';
           const rank = document.createElement('div'); rank.className = 'rank'; rank.textContent = String(index + 1);
+          const cover = document.createElement('img'); cover.className = 'rec-cover'; cover.alt = `Cover art for ${item.name}`; cover.loading = 'lazy'; cover.src = 'data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 4"%3E%3Crect width="3" height="4" fill="%23222231"/%3E%3C/svg%3E';
           const details = document.createElement('div');
           const title = document.createElement('div'); title.className = 'rec-title'; title.textContent = 'Loading English title…';
           const romaji = document.createElement('sub'); romaji.className = 'jp-title hidden';
           title.append(romaji);
+          lookupAnimeTitles(item.anime_id).then((titles) => { if (!title.isConnected) return; if (titles.image) cover.src = titles.image; }).catch(() => {});
           resolveAnimeTitle(item, title, romaji, () => title.isConnected);
           const tags = document.createElement('div'); tags.className = 'rec-genres';
           (item.genres.length ? item.genres : ['Genre unknown']).slice(0, 5).forEach((genre) => {
             const tag = document.createElement('span'); tag.className = 'chip'; tag.textContent = genre; tags.append(tag);
           });
           details.append(title, tags);
-          row.append(rank, details); list.append(row);
+          row.append(rank, cover, details); list.append(row);
         });
       } else {
         document.getElementById('surveyView').classList.remove('hidden');
