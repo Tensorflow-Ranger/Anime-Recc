@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from flask import Flask, jsonify, render_template, request, session
+import pandas as pd
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from recommender import PPORecommender
@@ -19,7 +20,17 @@ ROOT = Path(__file__).resolve().parent
 app = Flask(__name__)
 app.secret_key = os.environ.get("ANIMERECC_SECRET_KEY", "local-development-key-change-before-deploy")
 print("Loading anime catalog and PPO policy…")
-model = PPORecommender(ROOT / "data" / "anime.csv")
+model = PPORecommender(ROOT / "data" / "expanded" / "anime.csv")
+english_names: dict[int, str] = {}
+english_catalog_path = ROOT / "data" / "expanded" / "anime.csv"
+if english_catalog_path.exists():
+    english_catalog = pd.read_csv(english_catalog_path, usecols=["MAL_ID", "English name"])
+    english_names = {
+        int(row.MAL_ID): str(row["English name"])
+        for _, row in english_catalog.iterrows()
+        if pd.notna(row["English name"]) and str(row["English name"]).strip()
+    }
+    del english_catalog
 sessions: dict[str, dict] = {}
 sessions_lock = threading.RLock()
 TARGET_RATINGS = 10
@@ -296,7 +307,9 @@ def gallery(session_id: str):
         pool = [aid for aid in recommender.popular_prompt_ids
                 if aid not in recommender.skipped
                 and recommender._eligible_candidate(recommender.catalog[aid])
-                and (not query or query in recommender.catalog[aid].name.casefold())]
+                and (not query
+                     or query in recommender.catalog[aid].name.casefold()
+                     or query in english_names.get(aid, "").casefold())]
         items = [{**item_json(recommender.catalog[aid]),
                   "user_rating": recommender.profile.get(aid)} for aid in pool[offset:offset + limit]]
         return jsonify({"items": items, "next_offset": offset + len(items), "has_more": offset + len(items) < len(pool)})

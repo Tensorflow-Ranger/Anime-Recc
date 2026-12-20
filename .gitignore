@@ -3,4 +3,7 @@ __pycache__/
 *.py[cod]
 data/*
 !data/*.csv
+!data/expanded/
+data/expanded/*
+!data/expanded/anime.csv
 .env

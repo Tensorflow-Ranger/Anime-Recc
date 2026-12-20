@@ -149,6 +149,7 @@
         const posters = attrs.posterImage || {};
         return {
           english: titles.en || titles.en_us || null,
+          japanese: titles.ja_jp || titles.ja || null,
           romaji: titles.en_jp || attrs.canonicalTitle || null,
           image: posters.original || posters.large || posters.medium || ''
         };
@@ -162,13 +163,16 @@
         if (!isCurrent()) return;
         if (titles.english) {
           titleElement.textContent = titles.english;
+        } else if (titles.japanese) {
+          titleElement.textContent = titles.japanese;
         } else {
-          titleElement.textContent = 'English title unavailable';
+          titleElement.textContent = item.name || 'Title unavailable';
         }
         const romaji = titles.romaji || item.name;
-        const distinctRomaji = romaji && (!titles.english || romaji.toLocaleLowerCase() !== titles.english.toLocaleLowerCase());
-        subtitleElement.textContent = distinctRomaji ? `Japanese · ${romaji}` : '';
-        subtitleElement.classList.toggle('hidden', !distinctRomaji);
+        const subtitle = titles.english ? (titles.japanese || romaji) : (titles.japanese ? romaji : null);
+        const distinctSubtitle = subtitle && subtitle.toLocaleLowerCase() !== titleElement.textContent.toLocaleLowerCase();
+        subtitleElement.textContent = distinctSubtitle ? `${titles.english ? 'Japanese' : 'Romanized'} · ${subtitle}` : '';
+        subtitleElement.classList.toggle('hidden', !distinctSubtitle);
       } catch (error) {
         if (!isCurrent()) return;
         titleElement.textContent = 'English title lookup unavailable';

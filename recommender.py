@@ -393,7 +393,7 @@ class PPORecommender:
         self.popular_prompt_ids = sorted(
             self.catalog, key=lambda aid: self.catalog[aid].popularity, reverse=True
         )
-        actor_path = ROOT / "models" / "ppo_actor.npz"
+        actor_path = ROOT / "models" / "ppo_actor_expanded_20k.npz"
         self.ppo_model = NumpyActor(actor_path) if actor_path.exists() else None
         if self.ppo_model is None:
             raise RuntimeError("PPO actor models/ppo_actor.npz is required for the web app.")

@@ -19,12 +19,12 @@ Vercel detects the Flask application exported as `app` from the root
 `requirements.txt`. Import this repository into Vercel and deploy with the
 project root set to this directory. `vercel.json` sets the function duration.
 
-The website uses the PPO actor and `data/anime.csv`; it does not load
-`data/rating.csv` or build the collaborative filtering matrix. The terminal
-recommender continues to use both CSV files. Include
-`models/ppo_actor.npz` in the deployment so the website can load its
-policy. Keep `data/anime.csv`, `templates/index.html`, and
-`models/ppo_actor.npz` in the repository so the deployment can load them.
+The website uses the expanded catalog at `data/expanded/anime.csv` and its
+matching PPO actor at `models/ppo_actor_expanded_20k.npz`. It does not load
+`data/expanded/rating_complete.csv` or build the collaborative filtering
+matrix. The terminal recommender continues to use its configured catalog and
+ratings files. Keep the expanded anime catalog, web actor, and templates in
+the repository so the deployment can load them.
 
 ## Accounts and saved ratings
 
