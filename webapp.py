@@ -287,13 +287,16 @@ def get_session(session_id: str):
 def gallery(session_id: str):
     offset = max(0, request.args.get("offset", default=0, type=int))
     limit = min(48, max(1, request.args.get("limit", default=24, type=int)))
+    query = request.args.get("q", "").strip().casefold()
     with sessions_lock:
         state = sessions.get(session_id)
         if state is None:
             return jsonify({"error": "This session has expired. Start a new one."}), 404
         recommender = state["recommender"]
         pool = [aid for aid in recommender.popular_prompt_ids
-                if aid not in recommender.skipped and recommender._eligible_candidate(recommender.catalog[aid])]
+                if aid not in recommender.skipped
+                and recommender._eligible_candidate(recommender.catalog[aid])
+                and (not query or query in recommender.catalog[aid].name.casefold())]
         items = [{**item_json(recommender.catalog[aid]),
                   "user_rating": recommender.profile.get(aid)} for aid in pool[offset:offset + limit]]
         return jsonify({"items": items, "next_offset": offset + len(items), "has_more": offset + len(items) < len(pool)})

@@ -73,6 +73,7 @@
     .gallery-head h1 { margin:8px 0 5px; font-size:clamp(30px,5vw,44px) }
     .gallery-head p { color:var(--muted); margin:0 }
     .gallery-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(190px,1fr)); gap:18px }
+    .gallery-search { width:min(100%,520px); margin:0 0 18px; padding:13px 15px; border:1px solid var(--line); border-radius:11px; background:var(--panel); color:inherit; font:inherit }
     .anime-card { overflow:hidden; border:1px solid var(--line); border-radius:16px; background:var(--panel); box-shadow:0 12px 34px #0002 }
     .cover { display:block; width:100%; aspect-ratio:3/4; object-fit:cover; background:linear-gradient(135deg,#33264d,#1a1a27) }
     .anime-info { padding:13px }
@@ -100,6 +101,7 @@
     <div class="auth-box" id="authBox"><div class="auth-tagline"><span aria-hidden="true">✦</span> Your personal anime shelf</div><h1>Welcome back.</h1><p class="auth-copy">Sign in to keep your ratings in one place and pick up your recommendations whenever you return.</p><label>Email<input id="authEmail" type="email" autocomplete="email" placeholder="you@example.com"></label><label>Password<input id="authPassword" type="password" autocomplete="current-password" minlength="8" placeholder="At least 8 characters"></label><div class="auth-actions"><button type="button" id="loginButton">Log in</button><button type="button" id="signupButton">Create account</button></div><p class="auth-note">Your ratings are saved to your account.</p><p class="error" id="authError" role="status"></p></div>
     <section id="surveyView" class="hidden">
       <div class="gallery-head"><div><div class="eyebrow">Your anime shelf</div><h1>What have you watched?</h1><p>Rate only anime you’ve watched and feel sure about. Leave unseen or uncertain titles unrated. Submitted ratings are recorded anonymously.</p></div><div class="rating-total" id="ratingTotal">0 ratings · 10 recommended</div></div>
+      <input class="gallery-search" id="gallerySearch" type="search" placeholder="Search anime by title…" aria-label="Search anime by title">
       <div class="gallery-grid" id="galleryGrid" aria-live="polite"></div>
       <div class="load-status" id="loadStatus">Loading popular anime…</div>
       <p class="error" id="error" role="status"></p>
@@ -175,7 +177,7 @@
         showError('Could not load the English title. Check your internet connection and refresh.');
       }
     }
-    let galleryOffset = 0, galleryHasMore = true, galleryLoading = false;
+    let galleryOffset = 0, galleryHasMore = true, galleryLoading = false, galleryRequest = 0;
     const galleryItems = new Map();
     function showError(message) { document.getElementById('error').textContent = message || ''; }
     function setBusy(value) {
@@ -236,15 +238,24 @@
     }
     async function loadGallery() {
       if (galleryLoading || !galleryHasMore || !sessionId) return;
+      const requestId = galleryRequest;
       galleryLoading = true; const status = document.getElementById('loadStatus'); status.textContent = 'Loading more popular anime…';
       try {
-        const page = await requestJson(`/api/session/${sessionId}/gallery?offset=${galleryOffset}&limit=24`);
+        const params = new URLSearchParams({ offset: galleryOffset, limit: 24, q: document.getElementById('gallerySearch').value.trim() });
+        const page = await requestJson(`/api/session/${sessionId}/gallery?${params}`);
+        if (requestId !== galleryRequest) return;
         page.items.forEach((item) => { galleryItems.set(item.anime_id, item); document.getElementById('galleryGrid').append(makeAnimeCard(item, galleryOffset + 1)); galleryOffset += 1; });
         galleryHasMore = page.has_more;
-        status.textContent = galleryHasMore ? 'Scroll to load more' : 'You’ve reached the end of the catalog';
-      } catch (error) { status.textContent = error.message; }
-      finally { galleryLoading = false; }
+        status.textContent = galleryHasMore ? 'Scroll to load more' : (galleryOffset ? 'You’ve reached the end of the catalog' : 'No matching anime found');
+      } catch (error) { if (requestId === galleryRequest) status.textContent = error.message; }
+      finally { if (requestId === galleryRequest) galleryLoading = false; }
     }
+    document.getElementById('gallerySearch').addEventListener('input', () => {
+      galleryRequest += 1; galleryLoading = false; galleryOffset = 0; galleryHasMore = true;
+      document.getElementById('galleryGrid').replaceChildren();
+      document.getElementById('loadStatus').textContent = 'Searching anime…';
+      loadGallery();
+    });
     async function rateCard(animeId, rating, controls) {
       if (!sessionId) return;
       controls.querySelectorAll('button').forEach((button) => { button.disabled = true; });
