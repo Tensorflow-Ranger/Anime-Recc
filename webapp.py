@@ -32,15 +32,23 @@ log_lock = threading.Lock()
 
 def database_connection():
     env = os.environ
-    url = next((env[key] for key in ("ANIMERECC_RATINGS_DATABASE_URL", "ANIMERECC_RATINGS_POSTGRES_URL", "ANIMERECC_RATINGS_POSTGRES_PRISMA_URL", "ANIMERECC_RATINGS_POSTGRES_URL_NON_POOLING", "ANIMERECC_DATABASE_URL", "DATABASE_URL", "POSTGRES_URL") if env.get(key)), None)
-    host = env.get("ANIMERECC_RATINGS_PGHOST") or env.get("ANIMERECC_RATINGS_POSTGRES_HOST")
-    database = env.get("ANIMERECC_RATINGS_PGDATABASE") or env.get("ANIMERECC_RATINGS_POSTGRES_DATABASE")
-    user = env.get("ANIMERECC_RATINGS_PGUSER") or env.get("ANIMERECC_RATINGS_POSTGRES_USER")
-    password = env.get("ANIMERECC_RATINGS_PGPASSWORD") or env.get("ANIMERECC_RATINGS_POSTGRES_PASSWORD")
+    url_keys = (
+        "ANIMERECC_RATINGS_DATABASE_URL", "ANIMERECC_RATINGS_POSTGRES_URL",
+        "ANIMERECC_RATINGS_POSTGRES_PRISMA_URL", "ANIMERECC_RATINGS_POSTGRES_URL_NON_POOLING",
+        "ANIMERECC_DATABASE_URL", "DATABASE_URL", "DATABASE_URL_UNPOOLED",
+        "POSTGRES_URL", "POSTGRES_PRISMA_URL", "POSTGRES_URL_NON_POOLING",
+        "NEON_DATABASE_URL", "NEON_DATABASE_URL_UNPOOLED",
+    )
+    url = next((env[key] for key in url_keys if env.get(key)), None)
+    host = env.get("ANIMERECC_RATINGS_PGHOST") or env.get("ANIMERECC_RATINGS_POSTGRES_HOST") or env.get("PGHOST") or env.get("POSTGRES_HOST")
+    database = env.get("ANIMERECC_RATINGS_PGDATABASE") or env.get("ANIMERECC_RATINGS_POSTGRES_DATABASE") or env.get("PGDATABASE") or env.get("POSTGRES_DATABASE")
+    user = env.get("ANIMERECC_RATINGS_PGUSER") or env.get("ANIMERECC_RATINGS_POSTGRES_USER") or env.get("PGUSER") or env.get("POSTGRES_USER")
+    password = env.get("ANIMERECC_RATINGS_PGPASSWORD") or env.get("ANIMERECC_RATINGS_POSTGRES_PASSWORD") or env.get("PGPASSWORD") or env.get("POSTGRES_PASSWORD")
+    port = env.get("ANIMERECC_RATINGS_PGPORT") or env.get("ANIMERECC_RATINGS_POSTGRES_PORT") or env.get("PGPORT") or env.get("POSTGRES_PORT") or "5432"
     if not url and not all((host, database, user, password)):
         raise RuntimeError("Account storage needs a Postgres database URL")
     import psycopg
-    return psycopg.connect(url, connect_timeout=5) if url else psycopg.connect(host=host, dbname=database, user=user, password=password, port=int(env.get("ANIMERECC_RATINGS_PGPORT", "5432")), sslmode="require", connect_timeout=5)
+    return psycopg.connect(url, connect_timeout=5) if url else psycopg.connect(host=host, dbname=database, user=user, password=password, port=int(port), sslmode="require", connect_timeout=5)
 
 
 def ensure_accounts_table(connection):
@@ -50,31 +58,8 @@ def ensure_accounts_table(connection):
 
 
 def persist_user_session(state: dict) -> None:
-    """Persist the current anonymous session as one aggregated database row."""
-    env = os.environ
-    database_url = next((env[key] for key in (
-        "ANIMERECC_RATINGS_DATABASE_URL",
-        "ANIMERECC_RATINGS_POSTGRES_URL",
-        "ANIMERECC_RATINGS_POSTGRES_PRISMA_URL",
-        "ANIMERECC_RATINGS_POSTGRES_URL_NON_POOLING",
-        "ANIMERECC_DATABASE_URL", "DATABASE_URL", "POSTGRES_URL",
-    ) if env.get(key)), None)
-    pg_host = env.get("ANIMERECC_RATINGS_PGHOST") or env.get("ANIMERECC_RATINGS_POSTGRES_HOST")
-    pg_database = env.get("ANIMERECC_RATINGS_PGDATABASE") or env.get("ANIMERECC_RATINGS_POSTGRES_DATABASE")
-    pg_user = env.get("ANIMERECC_RATINGS_PGUSER") or env.get("ANIMERECC_RATINGS_POSTGRES_USER")
-    pg_password = env.get("ANIMERECC_RATINGS_PGPASSWORD") or env.get("ANIMERECC_RATINGS_POSTGRES_PASSWORD")
-    pg_port = env.get("ANIMERECC_RATINGS_PGPORT") or env.get("ANIMERECC_RATINGS_POSTGRES_PORT") or "5432"
-    if not database_url and not all((pg_host, pg_database, pg_user, pg_password)):
-        return
-    import psycopg
-
-    if database_url:
-        connection_context = psycopg.connect(database_url, connect_timeout=5)
-    else:
-        connection_context = psycopg.connect(
-            host=pg_host, dbname=pg_database, user=pg_user, password=pg_password,
-            port=int(pg_port), sslmode="require", connect_timeout=5,
-        )
+    """Persist the current session with the same connection settings used by accounts."""
+    connection_context = database_connection()
     recommender = state["recommender"]
     ratings = [
         {**item_json(recommender.catalog[aid]), "user_rating": score}
@@ -180,7 +165,7 @@ def logout():
 def account_session():
     user_id = session.get("user_id")
     if not user_id:
-        return jsonify({"error": "Please log in."}), 401
+        return jsonify({"authenticated": False})
     try:
         with database_connection() as connection:
             ensure_accounts_table(connection)
@@ -189,7 +174,7 @@ def account_session():
                 row = cursor.fetchone()
         if not row:
             session.clear()
-            return jsonify({"error": "Please log in."}), 401
+            return jsonify({"authenticated": False})
         recommender = model.new_session()
         for aid, rating in (row[1] or {}).items():
             if int(aid) in recommender.catalog and isinstance(rating, int) and 1 <= rating <= 10:

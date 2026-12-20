@@ -31,6 +31,11 @@ policy. Keep `data/anime.csv`, `templates/index.html`, and
 The website supports email/password sign-up and login. Connect a Postgres
 database through the Vercel Marketplace (for example Neon), configure its
 connection variables, and set `ANIMERECC_SECRET_KEY` to a long random value.
+Connection discovery accepts `DATABASE_URL`, `DATABASE_URL_UNPOOLED`,
+`POSTGRES_URL`, `POSTGRES_PRISMA_URL`, `POSTGRES_URL_NON_POOLING`,
+`NEON_DATABASE_URL`, `NEON_DATABASE_URL_UNPOOLED`, the existing
+`ANIMERECC_*` URL names, or standard `PGHOST`/`PGDATABASE`/`PGUSER`/
+`PGPASSWORD` variables (including the `POSTGRES_*` equivalents).
 The app creates `app_users` for password hashes and reusable rating profiles,
 plus `user_sessions` for session records. Passwords are stored as Werkzeug
 password hashes. Ratings follow the account across browser visits. The local
